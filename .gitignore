@@ -1,0 +1,38 @@
+# ---------- 依赖 ----------
+node_modules/
+frontend/node_modules/
+.venv/
+
+# ---------- 便携运行时（约 43MB，不进仓库）----------
+# 构建时由 setup_embedded_python.py 生成，用户侧自备 Python 即可
+backend/embedded_python/
+
+# ---------- 构建产物 ----------
+frontend/dist/
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*.pyd
+*.so
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ---------- 日志与调试残留 ----------
+*.log
+backend_output.log
+*_output.log
+
+# ---------- 备份与临时文件 ----------
+*.bak
+*.tmp
+*.temp
+*.orig
+*.rej
+
+# ---------- 本地配置与密钥 ----------
+.env
+
