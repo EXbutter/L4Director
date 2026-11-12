@@ -9,6 +9,8 @@ backend/embedded_python/
 
 # ---------- 构建产物 ----------
 frontend/dist/
+# 预裁剪的 Electron 发行版（硬链接，随 node_modules 重建）
+frontend/.cache/
 
 # ---------- Python ----------
 __pycache__/
