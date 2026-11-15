@@ -193,8 +193,14 @@ print('S7. 仓库卫生')
 print('=' * 78)
 
 gitignore = src('.gitignore')
-for pat in ('*.key', 'steam_api_key*', '.tmp_preview/'):
+for pat in ('*.key', 'steam_api_key*', '.tmp_preview/', 'frontend/public/*.png'):
     check(f'.gitignore 含 {pat}', pat in gitignore)
+
+public_dir = ROOT / 'frontend' / 'public'
+IMAGE_EXT = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg'}
+stray = sorted(p.name for p in public_dir.rglob('*')
+               if p.is_file() and p.suffix.lower() in IMAGE_EXT) if public_dir.exists() else []
+check('frontend/public 下没有图片（会随安装包公开）', not stray, ', '.join(stray[:5]))
 
 # 只看「key 形态的赋值」：md5/CRC 校验值也是 32 位十六进制，全量扫会误报
 SUSPECT = re.compile(r'(?:steam_api_key|api_key|apikey|\.key)[\'"]?\s*[=:]\s*[\'"]([0-9A-Fa-f]{32})[\'"]')
