@@ -49,6 +49,7 @@ steam_api_key*
 .tmp_preview/
 
 
+
 # ---------- 前端公开目录（会随安装包发布）----------
 # public/ 下的文件会被 vite 复制进 dist、再打进 app.asar，私人图片一律不放这里
 frontend/public/*.png
