@@ -56,6 +56,12 @@ class AppSettings:
     addons_path: Optional[str] = None
     theme: str = "dark"
     background: Optional[dict] = None
+    # addonlist.txt 自动备份（「设置 → Addonlist 备份」）：
+    addonlist_backup_enabled: bool = True
+    addonlist_backup_interval_min: int = 30
+    addonlist_backup_limit: int = 20
+
+
 @dataclass
 class ScanManifest:
     """扫描清单 - 用于增量扫描"""
