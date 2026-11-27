@@ -1,5 +1,22 @@
 # 更新日志
 
+## v1.4.0 — 2026-11-27
+
+这一版把「体检」做成软件**首页**：一进软件就是一份类控制台的 Mod 健康报告 —— 开箱一小会儿就看清全库有没有问题、按严重度列出、能一键处理。所有信号都来自既有扫描缓存，没有新增解析器，也不动冲突判定与 `data.json` 结构。
+
+### 新增
+
+- **首页 · Mod 体检控制台**：默认落地页从「我的 Mod」改为「首页」。顶部一句话结论（状态良好 / 发现 N 个问题其中 M 个严重）+ 8 个 KPI 瓦片（Mod 总数、已启用、真冲突、闪退风险、重复安装、缺 addoninfo、坏包、addonlist 待同步）+ 按严重度排序的问题卡（可展开看逐条 Mod / 原因 / 建议）+ 右侧系统·快捷区。类控制台风格（等宽数字、淡网格、玻璃面板），亮暗两套跟随主题。
+- **体检聚合接口 `GET /api/diagnose/report`**：把散在 6 处的诊断信号聚成一份**只读**报告（`kpi` / `summary` / `issues`），每类问题带 `severity` / `count` / 明细 `items` / 建议动作 `fix`。新增 `backend/services/diagnostics.py`（聚合）+ `backend/routers/diagnose.py`（薄路由），只读 `scan_mods()` 缓存，不触发重扫。未配置 addons / 官方基准降级 / 扫描中都有对应降级说明。
+- **一键处置**：真冲突与闪退风险「禁用建议的包」（批量**显式置禁用**、一次写 `addonlist.txt`）、缺 addoninfo「一键补全」、addonlist 孤儿「清理失效条目」、addonlist 漂移「同步游戏改动」。全部复用现有写入口，不新增写盘路径；**重复安装与坏包只给手动出口**（信息不足以安全自动删）。顶部「全部处理安全项」只跑零数据丢失的动作，执行前走应用内确认。
+
+### 维护 / 测试
+
+- 新增 `backend/tests/test_diagnose.py`（聚合 / 严重度排序 / 成对去重 / 禁用包不计 / 降级 / items 截断）、`scripts/verify_diagnose.py`（34 断言，覆盖真实路由 + 假扫描器聚合语义）；`routes_snapshot.json` 同步新增 `GET /api/diagnose/report`。
+- `.github/workflows/ci.yml` 新增 `verify` job，把 `scripts/run_all_verify.py` 接进 CI（补上此前「基建 verify.yml」的半个缺口）。
+- `scripts/run_all_verify.py` **28 个脚本全绿**（含新脚本）；后端 pytest、前端 vitest 75 用例全绿，`npm run build`（含 build:main）通过。
+- 版本号 `1.3.6` → `1.4.0`（新功能动 Y）。
+
 ## v1.3.6 — 2026-11-25
 
 这一版把「整合包」从 Mod 分组升级为**可切换、可维护、可分享的场景配置**：新增「应用此整合包」按本包目标启停精确恢复（不再只开机不动包外），支持保存启停快照、失效成员可见与一键清理、导出/导入闭环，卡片补上启用比例与冲突/失效徽标。
