@@ -1846,7 +1846,7 @@ export const useStore = create<AppState>((set, get) => ({
       // 失败：保留旧报告（diagnoseReport 不动），只关掉 loading 并提示（静默轮询不打扰）。
       set({ diagnoseLoading: false });
       if (!silent) {
-        showToast('体检失败：' + ((e as Error)?.message || '无法连接到后端服务'), 'error');
+        showToast('刷新失败：' + ((e as Error)?.message || '无法连接到后端服务'), 'error');
       }
     }
   },

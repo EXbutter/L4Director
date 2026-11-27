@@ -134,8 +134,8 @@ export function HomePage() {
       ? '状态良好，未发现问题'
       : `发现 ${totalIssues} 个需处理的问题，其中 ${summary.critical} 个严重`
     : diagnoseLoading
-      ? '正在体检…'
-      : '尚未体检，点击右侧「重新体检」开始';
+      ? '正在加载…'
+      : '点击右侧「刷新」加载概览';
 
   const issues = report?.issues ?? [];
   const configIssue = issues.find((i) => i.id === 'no_addons');
@@ -192,13 +192,13 @@ export function HomePage() {
 
   const handleFixAll = async () => {
     const ok = await confirmDialog({
-      title: '全部处理安全项',
+      title: '一键处理',
       tone: 'primary',
       description: (
         <>
           {'将依次处理 '}
           <strong>{safeCount}</strong>
-          {' 个安全修复项。完成后会自动重新体检。'}
+          {' 个可自动修复的问题。完成后会自动刷新。'}
         </>
       ),
       confirmText: '开始处理',
@@ -212,8 +212,7 @@ export function HomePage() {
       {/* ── Hero ── */}
       <header className="home-hero">
         <div className="home-hero__main">
-          <div className="home-kicker">MOD CHECKUP</div>
-          <h1 className="home-title">Mod 体检 · 控制台</h1>
+          <h1 className="home-title">主页</h1>
           <p
             className={`home-conclusion${
               report && totalIssues === 0 ? ' home-conclusion--ok' : ''
@@ -247,7 +246,7 @@ export function HomePage() {
               onClick={() => void handleFixAll()}
               disabled={diagnoseLoading}
             >
-              全部处理安全项
+              一键处理
               <span className="home-btn__badge">{safeCount}</span>
             </button>
           )}
@@ -260,10 +259,10 @@ export function HomePage() {
             {diagnoseLoading ? (
               <>
                 <span className="home-btn__spin" />
-                体检中…
+                刷新中…
               </>
             ) : (
-              '重新体检'
+              '刷新'
             )}
           </button>
         </div>
@@ -275,7 +274,7 @@ export function HomePage() {
           <section className="home-panel">
             <div className="home-panel__head">
               <h2>健康指标</h2>
-              <span className="home-panel__sub">KPI</span>
+              <span className="home-panel__sub">概览</span>
             </div>
 
             <div className="home-kpi-grid">
@@ -318,7 +317,7 @@ export function HomePage() {
               <div className="home-config-warn">
                 <div className="home-config-warn__text">
                   <strong>尚未配置游戏 addons 目录</strong>
-                  <p>{configIssue?.detail || '先在设置里指定 addons 路径，体检才能完整扫描。'}</p>
+                  <p>{configIssue?.detail || '先在设置里指定 addons 路径，才能完整扫描。'}</p>
                 </div>
                 <button
                   type="button"
@@ -335,7 +334,7 @@ export function HomePage() {
             )}
 
             {!report && !showSkeleton && (
-              <div className="home-issues-empty">还没有体检报告</div>
+              <div className="home-issues-empty">暂无数据</div>
             )}
 
             <div className="home-issues">
