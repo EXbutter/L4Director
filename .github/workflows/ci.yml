@@ -81,3 +81,27 @@ jobs:
       - name: Build（渲染层产物冒烟）
         # 只建渲染层：主进程的 build:main 已在类型检查里覆盖，打包（electron-builder）不在 CI 做。
         run: npx vite build
+
+  verify:
+    name: verify / run_all_verify
+    # 白盒校验脚本（scripts/verify_*.py）此前只在本地跑；跑的是临时 HOME + 临时目录，
+    # 不碰真实游戏目录，也不发外网请求（涉网处均已 stub），可放心进 CI。
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+
+      - name: run_all_verify（白盒校验脚本）
+        run: python scripts/run_all_verify.py
