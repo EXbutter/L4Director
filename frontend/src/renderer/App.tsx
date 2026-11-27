@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { MyModsPage } from './components/MyModsPage';
+import { HomePage } from './components/HomePage';
 // 非首屏页面改为按需加载：首屏只需要「我的Mod」这一页，
 // 设置/整合包/创意工坊（含 webview 声明）与同步弹窗不必压进首包，
 // 可显著减少启动时的 JS 解析/执行时间（首包体积直接决定了首帧时间）。
@@ -714,6 +715,8 @@ function App() {
   const renderPage = () => {
     const page = (() => {
       switch (currentPage) {
+        case 'home':
+          return <HomePage />;
         case 'my-mods':
           return <MyModsPage />;
         case 'workshop':

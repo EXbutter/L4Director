@@ -10,7 +10,7 @@ import { applyUiFont, loadUiFontKey, saveUiFontKey } from '../utils/uiFont';
 import type { CoverageMap, RosterFamily } from '../utils/mix';
 import { DEFAULT_ACCENT, applyAccent, loadAccent, normalizeHex, saveAccent } from '../utils/themeColor';
 
-export type Page = 'my-mods' | 'workshop' | 'download' | 'packs' | 'settings';
+export type Page = 'home' | 'my-mods' | 'workshop' | 'download' | 'packs' | 'settings';
 
 /**
  * 游戏进程状态：
@@ -162,6 +162,74 @@ export interface StatusData {
     at: string;
     moved: boolean;
   } | null;
+}
+
+// ===== v1.4.0「Mod 体检」=====
+// 后端 GET /api/diagnose/report 的冻结契约（见任务说明）。这里只声明前端用到的形状，
+// 字段名与后端 JSON 一一对应（snake_case），不做驼峰转换。
+
+/** KPI 计数：8 个瓦片的数据源 */
+export interface DiagnoseKpi {
+  mods_total: number;
+  mods_enabled: number;
+  hard_conflict: number;
+  crash_risk: number;
+  duplicates: number;
+  missing_addoninfo: number;
+  unreadable: number;
+  addonlist_drift: number;
+  addonlist_orphans: number;
+}
+
+/** 一条问题明细里的单条 item（Mod 名 / 路径 / 冲突对方 / 建议等） */
+export interface DiagnoseIssueItem {
+  mod?: string;
+  path?: string;
+  other?: string;
+  risk?: string;
+  reason?: string;
+  advice?: {
+    action?: string;
+    target?: string;
+    text?: string;
+  };
+}
+
+/**
+ * 一键修复描述。
+ * `action` 决定前端如何分发（disable / addoninfo / clean_orphans / apply_addonlist_changes）；
+ * `safety` 决定是否需要二次确认（safe 可直接执行，cautious/manual 先确认）。
+ */
+export interface DiagnoseFix {
+  action: string;
+  label: string;
+  safety: 'safe' | 'cautious' | 'manual';
+  targets: string[];
+  endpoint?: string;
+}
+
+/** 一条体检问题（后端已按严重度排序） */
+export interface DiagnoseIssue {
+  id: string;
+  category: string;
+  severity: 'critical' | 'warning' | 'info';
+  title: string;
+  detail: string;
+  count: number;
+  items_truncated?: boolean;
+  items?: DiagnoseIssueItem[];
+  fix: DiagnoseFix | null;
+}
+
+/** GET /api/diagnose/report 的完整返回 */
+export interface DiagnoseReport {
+  generated_at: string;
+  scanning: boolean;
+  addons_configured: boolean;
+  baseline: { available: boolean; reason: string; message: string };
+  kpi: DiagnoseKpi;
+  summary: { critical: number; warning: number; info: number };
+  issues: DiagnoseIssue[];
 }
 
 export interface DynamicThemeColors {
@@ -511,6 +579,18 @@ interface AppState {
   checkBackendConnection: () => Promise<void>;
   setBackendConnected: (connected: boolean) => void;
   exportLogs: () => Promise<void>;
+
+  // ===== v1.4.0「Mod 体检」=====
+  /** 最近一次体检报告（null = 还没体检过） */
+  diagnoseReport: DiagnoseReport | null;
+  /** 是否正在拉取体检报告 */
+  diagnoseLoading: boolean;
+  /** 重新体检：GET /api/diagnose/report，成功写入 diagnoseReport，失败保留旧报告 */
+  runDiagnose: () => Promise<void>;
+  /** 按 issue.fix.action 分发修复，成功后重跑体检并刷新 Mod 列表 */
+  fixIssue: (issue: DiagnoseIssue) => Promise<void>;
+  /** 顺序处理所有 safety==='safe' 的修复项 */
+  fixAllSafe: () => Promise<void>;
 }
 
 let API_BASE = 'http://127.0.0.1:8288';
@@ -871,7 +951,7 @@ function saveModDisplayNames(names: Record<string, string>) {
 }
 
 export const useStore = create<AppState>((set, get) => ({
-  currentPage: 'my-mods',
+  currentPage: 'home',
   theme: loadTheme(),
   accentColor: loadAccent(),
   isMaximized: false,
@@ -909,6 +989,8 @@ export const useStore = create<AppState>((set, get) => ({
   coverageRoster: [],
   customTags: [],
   uiFontKey: loadUiFontKey(),
+  diagnoseReport: null,
+  diagnoseLoading: false,
   
   exportLogs: async () => {
     // 1) 后端在线时优先走后端 API（含 mods 快照等更完整信息）
@@ -1749,6 +1831,76 @@ export const useStore = create<AppState>((set, get) => ({
     } catch (e) {
       set({ error: '无法连接到后端服务' });
     }
+  },
+
+  // ===== v1.4.0「Mod 体检」=====
+  runDiagnose: async () => {
+    set({ diagnoseLoading: true });
+    try {
+      const res = await fetch(`${getApiBase()}/api/diagnose/report`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as DiagnoseReport;
+      // 成功：整份替换。后端每次都会重新算，直接以最新为准。
+      set({ diagnoseReport: data, diagnoseLoading: false });
+    } catch (e) {
+      // 失败：保留旧报告（diagnoseReport 不动），只关掉 loading 并提示。
+      set({ diagnoseLoading: false });
+      showToast('体检失败：' + ((e as Error)?.message || '无法连接到后端服务'), 'error');
+    }
+  },
+
+  fixIssue: async (issue: DiagnoseIssue) => {
+    const fix = issue.fix;
+    if (!fix) return; // 手动处理项：不提供一键修复
+    try {
+      if (fix.action === 'disable') {
+        // 用批量「显式置禁用」（applyModMix → 后端 set_mods_states 一次写盘）。
+        // 不用 toggleMod：toggle 是「翻转状态」，若目标已被禁用（多个问题命中同一 Mod、
+        // 或 fixAllSafe 顺序处理时）会被重新启用，反而帮了倒忙。
+        const r = await get().applyModMix([], fix.targets);
+        if (r === null) throw new Error('禁用失败');
+      } else if (fix.action === 'addoninfo') {
+        for (const target of fix.targets) {
+          await get().addAddoninfo(target);
+        }
+      } else if (fix.action === 'clean_orphans') {
+        const res = await fetch(`${getApiBase()}/api/mods/addonlist-clean-orphans`, {
+          method: 'POST',
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      } else if (fix.action === 'apply_addonlist_changes') {
+        const res = await fetch(`${getApiBase()}/api/mods/addonlist-changes/apply`, {
+          method: 'POST',
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      } else {
+        // 未知动作按手动处理，直接返回（不误报成功）
+        return;
+      }
+
+      // 修完之后重新体检 + 刷新列表，让界面与新状态对齐
+      await get().runDiagnose();
+      await get().fetchMods();
+      showToast(`已处理：${issue.title}`, 'success');
+    } catch (e) {
+      showToast('修复失败：' + ((e as Error)?.message || '无法连接到后端服务'), 'error');
+    }
+  },
+
+  fixAllSafe: async () => {
+    const report = get().diagnoseReport;
+    if (!report) return;
+    const safeIssues = report.issues.filter((i) => i.fix && i.fix.safety === 'safe');
+    let done = 0;
+    // 顺序执行：避免多个修复同时改写 addonlist.txt / vpk 造成竞争
+    for (const issue of safeIssues) {
+      await get().fixIssue(issue);
+      done += 1;
+    }
+    // fixIssue 每次都刷新了，这里再统一刷一次，保证结束后界面一定是最终态
+    await get().runDiagnose();
+    await get().fetchMods();
+    showToast(`已处理 ${done} 个安全项`, 'success');
   },
 
   fetchSettings: async () => {

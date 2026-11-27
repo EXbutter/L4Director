@@ -7,6 +7,17 @@ import './Sidebar.scss';
 
 const navItems: { page: Page; label: string; icon: JSX.Element }[] = [
   {
+    page: 'home',
+    label: '首页',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <path d="M3.5 17a9 9 0 1117 0" />
+        <path d="M12 13l4-3" />
+        <circle cx="12" cy="17" r="1.6" />
+      </svg>
+    ),
+  },
+  {
     page: 'my-mods',
     label: '我的Mod',
     icon: (
