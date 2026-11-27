@@ -87,6 +87,7 @@ def create_app() -> FastAPI:
         mods as mods_router,
         packs as packs_router,
         settings as settings_router,
+        diagnose as diagnose_router,
         system as system_router,
         workshop as workshop_router,
     )
@@ -107,6 +108,7 @@ def create_app() -> FastAPI:
     for _mod in (
         auth_router, download_router, game_router, media_router, mods_router,
         packs_router, settings_router, system_router, workshop_router,
+        diagnose_router,
     ):
         _app.include_router(_mod.router)
     return _app

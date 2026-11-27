@@ -6,6 +6,7 @@
  "GET /api/auth/steam/status",
  "GET /api/cache/stats",
  "GET /api/custom-tags",
+ "GET /api/diagnose/report",
  "GET /api/download/default-dir",
  "GET /api/download/state",
  "GET /api/download/thumbnail",
