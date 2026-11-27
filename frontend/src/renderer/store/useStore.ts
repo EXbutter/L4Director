@@ -585,8 +585,8 @@ interface AppState {
   diagnoseReport: DiagnoseReport | null;
   /** 是否正在拉取体检报告 */
   diagnoseLoading: boolean;
-  /** 重新体检：GET /api/diagnose/report，成功写入 diagnoseReport，失败保留旧报告 */
-  runDiagnose: () => Promise<void>;
+  /** 重新体检：GET /api/diagnose/report。silent=true 用于后台轮询，不点亮 loading/不弹错误 toast */
+  runDiagnose: (silent?: boolean) => Promise<void>;
   /** 按 issue.fix.action 分发修复，成功后重跑体检并刷新 Mod 列表 */
   fixIssue: (issue: DiagnoseIssue) => Promise<void>;
   /** 顺序处理所有 safety==='safe' 的修复项 */
@@ -1834,8 +1834,8 @@ export const useStore = create<AppState>((set, get) => ({
   },
 
   // ===== v1.4.0「Mod 体检」=====
-  runDiagnose: async () => {
-    set({ diagnoseLoading: true });
+  runDiagnose: async (silent = false) => {
+    if (!silent) set({ diagnoseLoading: true });
     try {
       const res = await fetch(`${getApiBase()}/api/diagnose/report`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1843,9 +1843,11 @@ export const useStore = create<AppState>((set, get) => ({
       // 成功：整份替换。后端每次都会重新算，直接以最新为准。
       set({ diagnoseReport: data, diagnoseLoading: false });
     } catch (e) {
-      // 失败：保留旧报告（diagnoseReport 不动），只关掉 loading 并提示。
+      // 失败：保留旧报告（diagnoseReport 不动），只关掉 loading 并提示（静默轮询不打扰）。
       set({ diagnoseLoading: false });
-      showToast('体检失败：' + ((e as Error)?.message || '无法连接到后端服务'), 'error');
+      if (!silent) {
+        showToast('体检失败：' + ((e as Error)?.message || '无法连接到后端服务'), 'error');
+      }
     }
   },
 

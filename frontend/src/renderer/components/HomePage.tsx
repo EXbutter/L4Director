@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../store/useStore';
 import type { DiagnoseIssue, DiagnoseKpi } from '../store/useStore';
@@ -57,6 +57,7 @@ export function HomePage() {
     setPage,
     launchGame,
     backendConnected,
+    mods,
   } = useStore(
     useShallow((s) => ({
       diagnoseReport: s.diagnoseReport,
@@ -70,21 +71,60 @@ export function HomePage() {
       setPage: s.setPage,
       launchGame: s.launchGame,
       backendConnected: s.backendConnected,
+      mods: s.mods,
     }))
   );
 
   // 展开中的问题卡 id 集合
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  // 首次进入页面（后端已连通）自动体检一次；之后不再自动触发
-  const autoRanRef = useRef(false);
 
+  // ── 实时刷新 ─────────────────────────────────────────────────────────
+  // 体检报告不能只在挂载时拉一次（否则启动扫描没跑完就抓、或从别的页改完再回来，
+  // 数字永远是旧的）。这里用「Mod 列表轻量指纹」做事件触发 + 停留时定期复查：
+  //   1) 扫描完成（scanning true→false）、启停/增删/冲突变化 → 指纹变 → 防抖重拉；
+  //   2) 停留首页时每 8s 复查一次，接住 addonlist 漂移、游戏退出回写、外部文件变化。
+  const modSig = useMemo(() => {
+    let enabled = 0, conflict = 0, miss = 0, dup = 0, unread = 0;
+    for (const m of mods) {
+      if (m.enabled) enabled += 1;
+      if (m.enabled && m.conflicts && m.conflicts.length > 0) conflict += 1;
+      if (m.missing_addoninfo) miss += 1;
+      if (m.duplicates && m.duplicates.length > 0) dup += 1;
+      if (m.unreadable) unread += 1;
+    }
+    return `${mods.length}:${enabled}:${conflict}:${miss}:${dup}:${unread}`;
+  }, [mods]);
+
+  const lastSigRef = useRef('');
+  const loadingRef = useRef(false);
   useEffect(() => {
-    if (autoRanRef.current) return;
+    loadingRef.current = diagnoseLoading;
+  }, [diagnoseLoading]);
+
+  // 事件驱动：扫描完成 / Mod 指纹变化时防抖重拉（机器不变就不重拉，防抖动与自激）
+  useEffect(() => {
+    if (!backendConnected || scanning) return;
+    if (lastSigRef.current === modSig) return;
+    lastSigRef.current = modSig;
+    const t = window.setTimeout(() => {
+      if (!loadingRef.current) void runDiagnose();
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [backendConnected, scanning, modSig, runDiagnose]);
+
+  // 停留首页时定期复查，让控制台「活着」（静默：不点亮「重新体检」按钮）
+  useEffect(() => {
     if (!backendConnected) return;
-    if (diagnoseReport || diagnoseLoading) return;
-    autoRanRef.current = true;
-    void runDiagnose();
-  }, [backendConnected, diagnoseReport, diagnoseLoading, runDiagnose]);
+    let busy = false;
+    const id = window.setInterval(() => {
+      if (document.hidden || scanning || loadingRef.current || busy) return;
+      busy = true;
+      void runDiagnose(true).finally(() => {
+        busy = false;
+      });
+    }, 8000);
+    return () => window.clearInterval(id);
+  }, [backendConnected, scanning, runDiagnose]);
 
   const report = diagnoseReport;
   const summary = report?.summary ?? { critical: 0, warning: 0, info: 0 };
