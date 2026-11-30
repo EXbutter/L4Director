@@ -55,7 +55,6 @@ export function HomePage() {
     status,
     gameState,
     setPage,
-    launchGame,
     backendConnected,
     mods,
   } = useStore(
@@ -69,7 +68,6 @@ export function HomePage() {
       status: s.status,
       gameState: s.gameState,
       setPage: s.setPage,
-      launchGame: s.launchGame,
       backendConnected: s.backendConnected,
       mods: s.mods,
     }))
@@ -417,11 +415,11 @@ export function HomePage() {
           </section>
         </div>
 
-        {/* ── 系统 · 快捷 ── */}
+        {/* ── 系统状态 ── */}
         <aside className="home-side">
           <section className="home-panel">
             <div className="home-panel__head">
-              <h2>系统 · 快捷</h2>
+              <h2>系统</h2>
               <span className="home-panel__sub">System</span>
             </div>
 
@@ -447,26 +445,6 @@ export function HomePage() {
                   {gameDetected ? gameStateLabel : '未检测到'}
                 </span>
               </div>
-            </div>
-
-            <div className="home-quick">
-              <button type="button" className="home-quick__btn" onClick={() => setPage('my-mods')}>
-                我的 Mod
-              </button>
-              <button type="button" className="home-quick__btn" onClick={() => setPage('packs')}>
-                整合包
-              </button>
-              <button type="button" className="home-quick__btn" onClick={() => setPage('workshop')}>
-                创意工坊
-              </button>
-              <button
-                type="button"
-                className="home-quick__btn home-quick__btn--accent"
-                onClick={() => void launchGame()}
-                disabled={gameState !== 'idle'}
-              >
-                {gameState === 'launching' ? '正在启动…' : gameState === 'running' ? '游戏中' : '启动游戏'}
-              </button>
             </div>
           </section>
         </aside>
