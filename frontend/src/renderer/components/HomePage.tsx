@@ -110,7 +110,7 @@ export function HomePage() {
     return () => window.clearTimeout(t);
   }, [backendConnected, scanning, modSig, runDiagnose]);
 
-  // 停留首页时定期复查，让控制台「活着」（静默：不点亮「重新体检」按钮）
+  // 停留主页时定期复查，让状态「自动更新」（静默：不点亮 any 按钮、失败不打扰）
   useEffect(() => {
     if (!backendConnected) return;
     let busy = false;
@@ -120,9 +120,23 @@ export function HomePage() {
       void runDiagnose(true).finally(() => {
         busy = false;
       });
-    }, 8000);
+    }, 4000);
     return () => window.clearInterval(id);
   }, [backendConnected, scanning, runDiagnose]);
+
+  // 窗口重新获得焦点 / 切回前台时立刻复查（从游戏切回来、从别的程序回来都算）
+  useEffect(() => {
+    const wake = () => {
+      if (document.hidden || scanning || loadingRef.current) return;
+      void runDiagnose(true);
+    };
+    window.addEventListener('focus', wake);
+    document.addEventListener('visibilitychange', wake);
+    return () => {
+      window.removeEventListener('focus', wake);
+      document.removeEventListener('visibilitychange', wake);
+    };
+  }, [scanning, runDiagnose]);
 
   const report = diagnoseReport;
   const summary = report?.summary ?? { critical: 0, warning: 0, info: 0 };
@@ -131,9 +145,9 @@ export function HomePage() {
     ? totalIssues === 0
       ? '状态良好，未发现问题'
       : `发现 ${totalIssues} 个需处理的问题，其中 ${summary.critical} 个严重`
-    : diagnoseLoading
-      ? '正在加载…'
-      : '点击右侧「刷新」加载概览';
+    : !backendConnected
+      ? '等待后端连接…'
+      : '正在加载…';
 
   const issues = report?.issues ?? [];
   const configIssue = issues.find((i) => i.id === 'no_addons');
@@ -236,8 +250,8 @@ export function HomePage() {
           </div>
         </div>
 
-        <div className="home-hero__acts">
-          {safeCount > 0 && (
+        {safeCount > 0 && (
+          <div className="home-hero__acts">
             <button
               type="button"
               className="home-btn home-btn--primary"
@@ -247,23 +261,8 @@ export function HomePage() {
               一键处理
               <span className="home-btn__badge">{safeCount}</span>
             </button>
-          )}
-          <button
-            type="button"
-            className="home-btn home-btn--ghost"
-            onClick={() => void runDiagnose()}
-            disabled={diagnoseLoading}
-          >
-            {diagnoseLoading ? (
-              <>
-                <span className="home-btn__spin" />
-                刷新中…
-              </>
-            ) : (
-              '刷新'
-            )}
-          </button>
-        </div>
+          </div>
+        )}
       </header>
 
       <div className="home-body">
