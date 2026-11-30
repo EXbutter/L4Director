@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../store/useStore';
 import type { DiagnoseIssue, DiagnoseKpi } from '../store/useStore';
 import { confirmDialog } from './ConfirmDialog';
+import { VERSION_LABEL } from '../utils/appVersion';
 import './HomePage.scss';
 
 /** severity 的中文徽标文案 */
@@ -42,6 +43,42 @@ function formatTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+}
+
+/** 健康度评分（扣分制）：闪退风险 / 真冲突权重最高，其它依次递减 */
+function healthScore(kpi: DiagnoseKpi): number {
+  const dmg =
+    kpi.hard_conflict * 15 +
+    kpi.crash_risk * 20 +
+    kpi.duplicates * 5 +
+    kpi.missing_addoninfo * 3 +
+    kpi.unreadable * 8 +
+    kpi.addonlist_drift * 2 +
+    kpi.addonlist_orphans * 1;
+  return Math.max(0, Math.min(100, 100 - dmg));
+}
+
+/** 环形健康度仪表（纯 SVG，无第三方库） */
+function HealthRing({ score, grade, tone }: { score: number; grade: string; tone: string }) {
+  const r = 42;
+  const circ = 2 * Math.PI * r;
+  const offset = circ * (1 - score / 100);
+  return (
+    <svg className={`health-ring health-ring--${tone}`} viewBox="0 0 100 100" width="108" height="108">
+      <circle className="health-ring__track" cx="50" cy="50" r={r} />
+      <circle
+        className="health-ring__bar"
+        cx="50"
+        cy="50"
+        r={r}
+        strokeDasharray={circ}
+        strokeDashoffset={offset}
+        transform="rotate(-90 50 50)"
+      />
+      <text className="health-ring__score" x="50" y="48">{score}</text>
+      <text className="health-ring__grade" x="50" y="66">{grade}</text>
+    </svg>
+  );
 }
 
 export function HomePage() {
@@ -161,6 +198,15 @@ export function HomePage() {
   const gameStateLabel =
     gameState === 'running' ? '游戏中' : gameState === 'launching' ? '正在启动…' : '游戏未运行';
 
+  // 仪表盘派生值
+  const kpi = report?.kpi;
+  const sevTotal = summary.critical + summary.warning + summary.info;
+  const score = kpi ? healthScore(kpi) : 0;
+  const grade = !kpi ? '—' : score >= 90 ? '优' : score >= 75 ? '良' : score >= 60 ? '中' : '差';
+  const tone = !kpi ? 'warn' : score >= 85 ? 'ok' : score >= 65 ? 'warn' : 'bad';
+  const enablePct =
+    kpi && kpi.mods_total > 0 ? Math.round((kpi.mods_enabled / kpi.mods_total) * 100) : 0;
+
   const showSkeleton = diagnoseLoading && !report;
   // 未配置 addons 时，「未配置」那条 info 已在顶部横幅突出显示，卡片列表里不再重复
   const visibleIssues = issues.filter(
@@ -269,8 +315,91 @@ export function HomePage() {
         )}
       </header>
 
+      {/* ── 等宽 ticker（控制台味道）── */}
+      <div className="home-ticker">
+        <span>MODS<b>{kpi ? kpi.mods_total : '--'}</b></span>
+        <span>ENABLED<b>{kpi ? kpi.mods_enabled : '--'}</b></span>
+        <span className={kpi && kpi.hard_conflict > 0 ? 'home-ticker__warn' : ''}>
+          CONFLICTS<b>{kpi ? kpi.hard_conflict : '--'}</b>
+        </span>
+        <span>ISSUES<b>{issues.length}</b></span>
+        <span className="home-ticker__spacer" />
+        <span>更新于 {report ? formatTime(report.generated_at) : '—'}</span>
+        <span>{VERSION_LABEL || 'v—'}</span>
+      </div>
+
       <div className="home-body">
         <div className="home-main">
+          {/* ── 仪表盘：健康环 + 构成条 ── */}
+          <section className="home-dash">
+            <div className="dash-card dash-card--health">
+              <div className="dash-card__title">健康度</div>
+              {kpi ? (
+                <HealthRing score={score} grade={grade} tone={tone} />
+              ) : (
+                <div className="health-ring-placeholder">{showSkeleton ? '…' : '--'}</div>
+              )}
+              <div className="dash-card__hint">扣分制：闪退风险 / 真冲突 权重最高</div>
+            </div>
+
+            <div className="dash-card dash-card--dist">
+              <div className="dash-card__title">问题构成</div>
+              <div className="dash-bars">
+                <div>
+                  <div className="dash-bars__row-label">
+                    <span>严重度分布</span>
+                    <b>{sevTotal} 项</b>
+                  </div>
+                  <div className="sev-bar">
+                    {sevTotal === 0 ? (
+                      <span className="sev-bar__ok" />
+                    ) : (
+                      <>
+                        {summary.critical > 0 && (
+                          <span className="sev-bar__seg sev-bar__seg--critical" style={{ flexGrow: summary.critical }} />
+                        )}
+                        {summary.warning > 0 && (
+                          <span className="sev-bar__seg sev-bar__seg--warning" style={{ flexGrow: summary.warning }} />
+                        )}
+                        {summary.info > 0 && (
+                          <span className="sev-bar__seg sev-bar__seg--info" style={{ flexGrow: summary.info }} />
+                        )}
+                      </>
+                    )}
+                  </div>
+                  <div className="sev-legend">
+                    {sevTotal === 0 ? (
+                      <span className="sev-legend__item">
+                        <i className="sev-legend__dot sev-legend__dot--ok" />无问题
+                      </span>
+                    ) : (
+                      <>
+                        <span className="sev-legend__item">
+                          <i className="sev-legend__dot sev-legend__dot--critical" />严重 {summary.critical}
+                        </span>
+                        <span className="sev-legend__item">
+                          <i className="sev-legend__dot sev-legend__dot--warning" />警告 {summary.warning}
+                        </span>
+                        <span className="sev-legend__item">
+                          <i className="sev-legend__dot sev-legend__dot--info" />提示 {summary.info}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <div className="dash-bars__row-label">
+                    <span>Mod 启用比例</span>
+                    <b>{kpi ? `${kpi.mods_enabled}/${kpi.mods_total}` : '—'}</b>
+                  </div>
+                  <div className="ratio-bar">
+                    <span style={{ width: `${enablePct}%` }} />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
           {/* ── KPI ── */}
           <section className="home-panel">
             <div className="home-panel__head">
@@ -447,6 +576,14 @@ export function HomePage() {
                 <span className={gameDetected ? 'is-ok' : 'is-muted'}>
                   {gameDetected ? gameStateLabel : '未检测到'}
                 </span>
+              </div>
+              <div className="home-sys__row">
+                <span>扫描</span>
+                <span className={scanning ? 'is-warn' : 'is-ok'}>{scanning ? '扫描中…' : '空闲'}</span>
+              </div>
+              <div className="home-sys__row">
+                <span>版本</span>
+                <span className="is-muted">{VERSION_LABEL || '—'}</span>
               </div>
             </div>
           </section>

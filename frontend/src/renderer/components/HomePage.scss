@@ -678,44 +678,235 @@
   color: var(--text-muted);
 }
 
-.home-quick {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 14px;
-}
-
-.home-quick__btn {
-  padding: 9px 10px;
-  border-radius: 9px;
+// ── 等宽 ticker ──
+.home-ticker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: 8px 14px;
   border: 1px solid var(--border-color);
-  background: var(--bg-primary);
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: border-color var(--dur-fast) var(--ease-standard),
-    color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
+  border-radius: 10px;
+  background: var(--bg-card);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
 
-  &:hover:not(:disabled) {
-    border-color: var(--accent);
-    color: var(--accent-text);
+  b {
+    margin-left: 5px;
+    color: var(--text-primary);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
   }
 
-  &--accent {
-    grid-column: 1 / -1;
-    background: var(--accent);
-    color: var(--on-accent);
-    border-color: transparent;
+  &__spacer {
+    flex: 1;
+  }
 
-    &:hover:not(:disabled) {
-      background: var(--accent-hover);
-      color: var(--on-accent);
+  &__warn b {
+    color: #ef4444;
+  }
+}
+
+// ── 仪表盘：健康环 + 构成条 ──
+.home-dash {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  gap: 16px;
+
+  @media (max-width: 1024px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.dash-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--bg-card);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  min-width: 0;
+}
+
+.dash-card__title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  letter-spacing: 0.02em;
+}
+
+.dash-card--health {
+  align-items: center;
+  text-align: center;
+}
+
+.dash-card__hint {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+// 环形健康度
+.health-ring {
+  display: block;
+
+  &__track {
+    fill: none;
+    stroke: var(--border-color);
+    stroke-width: 9;
+  }
+
+  &__bar {
+    fill: none;
+    stroke-width: 9;
+    stroke-linecap: round;
+    transition: stroke-dashoffset var(--dur-slow) var(--ease-soft),
+      stroke var(--dur-base) var(--ease-standard);
+  }
+
+  &--ok &__bar {
+    stroke: #22c55e;
+  }
+
+  &--warn &__bar {
+    stroke: #f97316;
+  }
+
+  &--bad &__bar {
+    stroke: #ef4444;
+  }
+
+  &__score {
+    fill: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 26px;
+    font-weight: 800;
+    text-anchor: middle;
+  }
+
+  &__grade {
+    fill: var(--text-secondary);
+    font-size: 12px;
+    text-anchor: middle;
+  }
+}
+
+.health-ring-placeholder {
+  font-family: var(--font-mono);
+  font-size: 32px;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
+// 构成条 / 比例条
+.dash-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.dash-bars__row-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+
+  b {
+    font-family: var(--font-mono);
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.sev-bar {
+  display: flex;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+
+  &__seg {
+    display: block;
+    height: 100%;
+    min-width: 4px;
+
+    &--critical {
+      background: #ef4444;
+    }
+
+    &--warning {
+      background: #f97316;
+    }
+
+    &--info {
+      background: var(--accent);
     }
   }
 
-  &:disabled {
-    opacity: 0.6;
-    cursor: default;
+  &__ok {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: #22c55e;
+  }
+}
+
+.sev-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+
+  &__item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  &__dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+
+    &--critical {
+      background: #ef4444;
+    }
+
+    &--warning {
+      background: #f97316;
+    }
+
+    &--info {
+      background: var(--accent);
+    }
+
+    &--ok {
+      background: #22c55e;
+    }
+  }
+}
+
+.ratio-bar {
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+
+  > span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transition: width var(--dur-slow) var(--ease-soft);
   }
 }
