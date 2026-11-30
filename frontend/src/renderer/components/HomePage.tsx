@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../store/useStore';
 import type { DiagnoseIssue, DiagnoseKpi } from '../store/useStore';
@@ -56,7 +56,6 @@ export function HomePage() {
     gameState,
     setPage,
     backendConnected,
-    mods,
   } = useStore(
     useShallow((s) => ({
       diagnoseReport: s.diagnoseReport,
@@ -69,7 +68,6 @@ export function HomePage() {
       gameState: s.gameState,
       setPage: s.setPage,
       backendConnected: s.backendConnected,
-      mods: s.mods,
     }))
   );
 
@@ -77,38 +75,44 @@ export function HomePage() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   // ── 实时刷新 ─────────────────────────────────────────────────────────
-  // 体检报告不能只在挂载时拉一次（否则启动扫描没跑完就抓、或从别的页改完再回来，
-  // 数字永远是旧的）。这里用「Mod 列表轻量指纹」做事件触发 + 停留时定期复查：
-  //   1) 扫描完成（scanning true→false）、启停/增删/冲突变化 → 指纹变 → 防抖重拉；
-  //   2) 停留首页时每 8s 复查一次，接住 addonlist 漂移、游戏退出回写、外部文件变化。
-  const modSig = useMemo(() => {
-    let enabled = 0, conflict = 0, miss = 0, dup = 0, unread = 0;
-    for (const m of mods) {
-      if (m.enabled) enabled += 1;
-      if (m.enabled && m.conflicts && m.conflicts.length > 0) conflict += 1;
-      if (m.missing_addoninfo) miss += 1;
-      if (m.duplicates && m.duplicates.length > 0) dup += 1;
-      if (m.unreadable) unread += 1;
-    }
-    return `${mods.length}:${enabled}:${conflict}:${miss}:${dup}:${unread}`;
-  }, [mods]);
-
-  const lastSigRef = useRef('');
+  // 主页状态要「即时」跟随其它地方的变化，不能等 4 秒轮询。做法：
+  //   1) 进入主页 / 每次扫描完成 → 立即拉一次（有旧报告时静默，避免按钮闪）；
+  //   2) 直接订阅 store：只要 Mod 列表 / 状态 / 游戏态 / 脏标记变了 → 200ms 防抖立即重拉。
   const loadingRef = useRef(false);
   useEffect(() => {
     loadingRef.current = diagnoseLoading;
   }, [diagnoseLoading]);
 
-  // 事件驱动：扫描完成 / Mod 指纹变化时防抖重拉（机器不变就不重拉，防抖动与自激）
+  // 进入主页 / 扫描完成时立即刷新（首次无报告时非静默，显示骨架）
   useEffect(() => {
     if (!backendConnected || scanning) return;
-    if (lastSigRef.current === modSig) return;
-    lastSigRef.current = modSig;
-    const t = window.setTimeout(() => {
-      if (!loadingRef.current) void runDiagnose();
-    }, 300);
-    return () => window.clearTimeout(t);
-  }, [backendConnected, scanning, modSig, runDiagnose]);
+    const silent = Boolean(useStore.getState().diagnoseReport);
+    void runDiagnose(silent);
+  }, [backendConnected, scanning, runDiagnose]);
+
+  // 订阅 store 的相关字段：任一处变化（含其它页面操作后回到主页）立即刷新
+  useEffect(() => {
+    let timer: number | undefined;
+    const unsub = useStore.subscribe((state, prev) => {
+      if (state.currentPage !== 'home') return;
+      const relevant =
+        state.mods !== prev.mods ||
+        state.status !== prev.status ||
+        state.gameState !== prev.gameState ||
+        state.scanning !== prev.scanning ||
+        state.modsDirty !== prev.modsDirty;
+      if (!relevant || state.scanning) return;
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (loadingRef.current) return;
+        void runDiagnose(true);
+      }, 200);
+    });
+    return () => {
+      unsub();
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [runDiagnose]);
 
   // 停留主页时定期复查，让状态「自动更新」（静默：不点亮 any 按钮、失败不打扰）
   useEffect(() => {
