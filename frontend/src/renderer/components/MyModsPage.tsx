@@ -2023,7 +2023,6 @@ export function MyModsPage() {
                         }}
                       >
                         <span className="order-drawer__grip" title="按住拖动排序">⋮⋮</span>
-                        <span className="order-drawer__idx">{i + 1}</span>
                         <span className="order-drawer__thumb">
                           {thumb ? (
                             <ThumbImage

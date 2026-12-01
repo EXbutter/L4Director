@@ -232,20 +232,6 @@
     }
   }
 
-  &__idx {
-    flex: none;
-    width: 22px;
-    height: 22px;
-    display: grid;
-    place-items: center;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    color: var(--accent-text);
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 700;
-  }
-
   &__thumb {
     flex: none;
     width: 40px;
@@ -330,17 +316,18 @@
     background: var(--bg-card);
   }
 
-  // 序号输入框：回车/失焦即跳转到该位置
+  // 序号输入框：回车/失焦即跳转到该位置（行内唯一的序号显示，左侧不再重复）
   &__num {
-    width: 40px;
-    height: 24px;
+    width: 42px;
+    height: 26px;
     padding: 0 4px;
     border: 1px solid var(--border-color);
     border-radius: 6px;
-    background: var(--bg-card);
-    color: var(--text-primary);
+    background: color-mix(in srgb, var(--accent) 10%, var(--bg-card));
+    color: var(--accent-text);
     font-family: var(--font-mono);
-    font-size: 11.5px;
+    font-size: 12px;
+    font-weight: 700;
     text-align: center;
     outline: none;
 
@@ -354,8 +341,13 @@
       margin: 0;
     }
 
+    &:hover {
+      border-color: color-mix(in srgb, var(--accent) 45%, var(--border-color));
+    }
+
     &:focus {
       border-color: var(--accent);
+      background: var(--bg-card);
       box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
     }
   }
