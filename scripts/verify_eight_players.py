@@ -147,13 +147,13 @@ def _fake_mm_download(url, dest):
     dest.write_bytes(buf.getvalue())
 
 ep._download_url_to = _fake_mm_download
-# 跳过真实 GitHub 查询
-ep._fetch_metamod_version = lambda: {'tag': '1.12.0.1231', 'version': '1.12.0.1231', 'url': 'fake', 'size': 0}
+# 跳过真实下载（1.11 固定地址）
+ep._fetch_metamod_version = lambda: {'tag': '1.11.0.1145', 'version': '1.11.0.1145', 'url': 'fake', 'size': 0}
 
 ep._install_metamod()
 check_true('MetaMod server.dll 已装', (L4D2 / 'addons' / 'metamod' / 'bin' / 'server.dll').exists())
 check_true('MetaMod metamod.vdf 已装（关键加载入口）', (L4D2 / 'addons' / 'metamod.vdf').exists())
-check('MetaMod 版本已记录', ep.status()['metamod_version'], '1.12.0.1231')
+check('MetaMod 版本已记录', ep.status()['metamod_version'], '1.11.0.1145')
 # L4D2 是 32 位：x64 入口必须被跳过，否则引擎会去找不存在的 win64\server.dll
 check_true('metamod_x64.vdf 未被安装（32 位游戏）', not (L4D2 / 'addons' / 'metamod_x64.vdf').exists())
 check_true('win64 目录未被安装（32 位游戏）', not (L4D2 / 'addons' / 'metamod' / 'bin' / 'win64').exists())
@@ -179,7 +179,10 @@ def _fake_download_url_to(url, dest):
 
 ep._download_url_to = _fake_download_url_to
 ep._install_l4dtoolz('2.5.1')
-check_true('l4dtoolz.dll 已装到 extensions', (ADDONS / 'sourcemod' / 'extensions' / 'l4dtoolz.dll').exists())
+# l4dtoolz.vdf 写的是 "addons/l4dtoolz"，所以 DLL 必须在 addons 根，
+# 放 sourcemod/extensions 里游戏会报 Can't find addons\l4dtoolz.dll
+check_true('l4dtoolz.dll 已装到 addons 根（与 vdf 路径一致）', (ADDONS / 'l4dtoolz.dll').exists())
+check_true('l4dtoolz.dll 不在 sourcemod/extensions', not (ADDONS / 'sourcemod' / 'extensions' / 'l4dtoolz.dll').exists())
 check_true('l4dtoolz.vdf 已装到 addons 根', (ADDONS / 'l4dtoolz.vdf').exists())
 check('l4dtoolz 版本已记录', ep.status()['l4dtoolz_version'], '2.5.1')
 
@@ -195,7 +198,7 @@ check_true('l4d2_unreservelobby.smx 已装', (ADDONS / 'sourcemod' / 'plugins' /
 # ── 9. 卸载 l4dtoolz / l4d2_rmc ──────────────────────────────────────────
 ep._uninstall_l4dtoolz()
 ep._uninstall_l4d2_rmc()
-check_true('卸载后 l4dtoolz.dll 消失', not (ADDONS / 'sourcemod' / 'extensions' / 'l4dtoolz.dll').exists())
+check_true('卸载后 l4dtoolz.dll 消失', not (ADDONS / 'l4dtoolz.dll').exists())
 check_true('卸载后 l4dtoolz.vdf 消失', not (ADDONS / 'l4dtoolz.vdf').exists())
 check_true('卸载后 l4d2_rmc.smx 消失', not (ADDONS / 'sourcemod' / 'plugins' / 'l4d2_rmc.smx').exists())
 check_true('卸载后 l4d2_unreservelobby.smx 消失', not (ADDONS / 'sourcemod' / 'plugins' / 'l4d2_unreservelobby.smx').exists())

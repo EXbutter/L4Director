@@ -72,9 +72,22 @@ SOURCEMOD_VERSION_KEY = "sourcemod_version"
 # SourceMod 官方 zip 只含 `addons/sourcemod/` 与 `addons/metamod/sourcemod.vdf`，
 # **不含** MetaMod 引擎本体（`addons/metamod/bin/server.dll`）和加载入口
 # `addons/metamod.vdf`。少了这两样，引擎根本不会加载 MetaMod/SourceMod，
-# 游戏里 `plugin_print` 就是空的 —— 这正是「装了 8 人插件却没用」的根因。
+# 游戏里 `plugin_print` 就是空的。
+#
+# 版本选择（踩过的坑）：
+#   MetaMod 1.12 分支全部是 2026 年构建，签名对不上 2025 年的 L4D2，
+#   加载时报 `No valid signature found for ...metamod\bin\server.dll`，
+#   MetaMod 直接不加载 → SourceMod/l4dtoolz 全部失效。
+#   1.11 分支（2021 年构建）签名稳定，兼容老版本 L4D2，所以**优先用 1.11**。
 METAMOD_REPO = "alliedmodders/metamod-source"
 METAMOD_VERSION_KEY = "metamod_version"
+# 1.11 分支的构建不在 GitHub release 里，走 AlliedModders 的旧 drop 域名。
+METAMOD_111_BUILD = "1145"
+METAMOD_111_URL = (
+    f"https://mms.alliedmods.net/mmsdrop/1.11/"
+    f"mmsource-1.11.0-git{METAMOD_111_BUILD}-windows.zip"
+)
+METAMOD_111_VERSION = f"1.11.0.{METAMOD_111_BUILD}"
 # l4dtoolz：解锁最大玩家数/大厅限制的 SourceMod 扩展（作者 lakwsh）
 L4DTOOLZ_REPO = "lakwsh/l4dtoolz"
 L4DTOOLZ_VERSION = "2.5.1"
@@ -270,9 +283,9 @@ def _refresh():
     except Exception:
         _state.set(metamod_version=None)
 
-    # l4dtoolz：扩展 DLL + vdf 是否已装
+    # l4dtoolz：DLL 在 addons 根（与 l4dtoolz.vdf 的 "addons/l4dtoolz" 对应）
     a = addons_dir()
-    l4dtoolz_dll = a / "sourcemod" / "extensions" / "l4dtoolz.dll" if a else None
+    l4dtoolz_dll = a / "l4dtoolz.dll" if a else None
     l4dtoolz_vdf = a / "l4dtoolz.vdf" if a else None
     _state.set(l4dtoolz_installed=bool(l4dtoolz_dll and l4dtoolz_dll.exists() and l4dtoolz_vdf and l4dtoolz_vdf.exists()))
     try:
@@ -682,28 +695,18 @@ def _uninstall_sourcemod() -> None:
 
 # ── MetaMod:Source：SourceMod 的加载器，必须单独安装 ─────────────────────
 def _fetch_metamod_version() -> dict:
-    """挑一个与 SourceMod 1.12 匹配的 MetaMod 版本（1.12 分支最新）。
+    """优先返回 MetaMod 1.11（签名兼容老版 L4D2）。
 
-    MetaMod 2.0 分支面向更新引擎（CS2 等），L4D2 用 1.12 分支最稳。
+    1.12 分支全是 2026 年构建，在 2025 年的 L4D2 上会报
+    `No valid signature found`，所以这里**固定用 1.11** 的 drop 地址，
+    不去 GitHub 找最新版。
     """
-    releases = github_tools.list_releases(METAMOD_REPO, max_items=20)
-    pick = None
-    for r in releases:
-        if r["version"].startswith("1.12"):
-            pick = r
-            break
-    if not pick and releases:
-        pick = releases[0]
-    if not pick:
-        raise RuntimeError("查不到 MetaMod 的可用版本")
-    asset = None
-    for a in pick["assets"]:
-        if a["name"].lower().endswith("windows.zip"):
-            asset = a
-            break
-    if not asset:
-        raise RuntimeError("MetaMod 发布里没有 windows.zip 资产")
-    return {"tag": pick["tag"], "version": pick["version"], "url": asset["url"], "size": asset["size"]}
+    return {
+        "tag": METAMOD_111_VERSION,
+        "version": METAMOD_111_VERSION,
+        "url": METAMOD_111_URL,
+        "size": 0,
+    }
 
 
 def _install_metamod() -> None:
@@ -838,7 +841,14 @@ def _download_url_to(url: str, dest: Path) -> None:
 
 
 def _install_l4dtoolz(version: str) -> None:
-    """下载 l4dtoolz release zip，解压 l4dtoolz.dll → extensions、l4dtoolz.vdf → addons。"""
+    """下载 l4dtoolz release zip，解压到 addons/。
+
+    落点必须和 l4dtoolz.vdf 里的路径一致：
+        l4dtoolz.vdf 内容： "file" "addons/l4dtoolz"
+    → DLL 必须在 **addons/l4dtoolz.dll**（与 vdf 同级的根目录），
+      而不是 addons/sourcemod/extensions/。
+    放错位置时游戏日志会报 `Can't find addons\\l4dtoolz.dll on disk`。
+    """
     _state.set(phase="install")
     a = addons_dir()
     if not a:
@@ -857,9 +867,8 @@ def _install_l4dtoolz(version: str) -> None:
             vdf = next((n for n in zf.namelist() if n.lower() == 'l4dtoolz.vdf'), None)
             if not dll or not vdf:
                 raise RuntimeError("l4dtoolz 压缩包里缺少 l4dtoolz.dll 或 l4dtoolz.vdf")
-            ext_dir = a / "sourcemod" / "extensions"
-            ext_dir.mkdir(parents=True, exist_ok=True)
-            dll_target = ext_dir / "l4dtoolz.dll"
+            # DLL 放 addons 根（与 l4dtoolz.vdf 的 "addons/l4dtoolz" 对应）
+            dll_target = a / "l4dtoolz.dll"
             if dll_target.exists():
                 _backup_file(dll_target)
             with zf.open(dll) as src, open(dll_target, "wb") as dst:
@@ -871,6 +880,17 @@ def _install_l4dtoolz(version: str) -> None:
                 shutil.copyfileobj(src, dst)
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
+
+    # 清掉之前放错位置的副本（sourcemod/extensions 里那份不会被 vdf 找到，留着只会混淆）
+    stray = a / "sourcemod" / "extensions" / "l4dtoolz.dll"
+    try:
+        if stray.exists():
+            stray.unlink()
+    except Exception:
+        pass
+
+    if not (a / "l4dtoolz.dll").exists():
+        raise RuntimeError("l4dtoolz.dll 未能写入 addons 目录")
 
     try:
         from services.data_store import set_setting
@@ -929,7 +949,7 @@ def _uninstall_l4dtoolz() -> None:
     a = addons_dir()
     if not a:
         return
-    for rel in ("sourcemod/extensions/l4dtoolz.dll", "l4dtoolz.vdf"):
+    for rel in ("l4dtoolz.dll", "l4dtoolz.vdf", "sourcemod/extensions/l4dtoolz.dll"):
         p = a / rel
         try:
             if p.exists():
