@@ -14,6 +14,97 @@ const SEARCH_DEBOUNCE_MS = 400;
 // （遮罩淡出 0.2s 更短，取抽屉的 0.26s）。
 const DRAWER_EXIT_MS = 260;
 
+interface WkDropdownOption {
+  id: string;
+  label: string;
+  disabled?: boolean;
+}
+
+/**
+ * 工坊页用的轻量自定义下拉。
+ * 原生 <select> 展开时弹的是操作系统列表（白底、系统字体、位置由 OS 决定），
+ * 和整套主题 UI 完全两套观感 —— 这里换成自绘菜单，样式对齐全站下拉。
+ */
+function WkDropdown({
+  value,
+  options,
+  onChange,
+  title,
+}: {
+  value: string;
+  options: WkDropdownOption[];
+  onChange: (id: string) => void;
+  title?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const current = options.find((o) => o.id === value);
+
+  return (
+    <div className="wk-dd" ref={ref}>
+      <button
+        type="button"
+        className={`wk-dd__btn${open ? ' is-open' : ''}`}
+        onClick={() => setOpen((v) => !v)}
+        title={title}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+      >
+        <span>{current?.label ?? '—'}</span>
+        <svg className="wk-dd__arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="12" height="12">
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </button>
+      {open && (
+        <div className="wk-dd__menu" role="listbox">
+          {options.map((o) => {
+            const on = o.id === value;
+            return (
+              <button
+                key={o.id}
+                type="button"
+                role="option"
+                aria-selected={on}
+                className={`wk-dd__opt${on ? ' active' : ''}`}
+                disabled={o.disabled}
+                onClick={() => {
+                  if (o.disabled) return;
+                  onChange(o.id);
+                  setOpen(false);
+                }}
+              >
+                <span>{o.label}</span>
+                {on && (
+                  <svg className="wk-dd__check" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M20 6L9 17l-5-5" />
+                  </svg>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function WorkshopPage() {
   const api = getApiBase();
 
@@ -244,21 +335,25 @@ export function WorkshopPage() {
             onChange={(e) => setQInput(e.target.value)}
             placeholder="搜索工坊 Mod 标题或描述（中文也行）…"
           />
-          <select className="wk-select" value={sort} onChange={(e) => setSort(e.target.value)} title="排序">
-            {(meta?.sorts || [{ id: 'trend', label: '趋势', requires_key: false }]).map((s) => {
-              const blocked = s.requires_key && !meta?.has_key;
-              return (
-                <option key={s.id} value={s.id} disabled={blocked}>
-                  {s.label}{blocked ? '（需 API Key）' : ''}
-                </option>
-              );
+          <WkDropdown
+            value={sort}
+            title="排序"
+            onChange={(v) => setSort(v)}
+            options={(meta?.sorts || [{ id: 'trend', label: '趋势', requires_key: false }]).map((s) => {
+              const blocked = Boolean(s.requires_key && !meta?.has_key);
+              return { id: s.id, label: s.label + (blocked ? '（需 API Key）' : ''), disabled: blocked };
             })}
-          </select>
-          <select className="wk-select" value={days} onChange={(e) => setDays(Number(e.target.value))} title="时间范围">
-            <option value={0}>不限时间</option>
-            <option value={7}>最近 7 天热门</option>
-            <option value={30}>最近 30 天热门</option>
-          </select>
+          />
+          <WkDropdown
+            value={String(days)}
+            title="时间范围"
+            onChange={(v) => setDays(Number(v))}
+            options={[
+              { id: '0', label: '不限时间' },
+              { id: '7', label: '最近 7 天热门' },
+              { id: '30', label: '最近 30 天热门' },
+            ]}
+          />
           <label className="wk-toggle" title="只显示还没下载的（仅过滤已加载的部分）">
             <input type="checkbox" checked={onlyNew} onChange={(e) => setOnlyNew(e.target.checked)} />
             只看未下载

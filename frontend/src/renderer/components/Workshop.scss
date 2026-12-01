@@ -65,6 +65,116 @@
   outline: none;
 }
 
+/* 自定义下拉（替代原生 select，展开菜单跟随主题 UI） */
+.wk-dd {
+  position: relative;
+  flex-shrink: 0;
+
+  &__btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 38px;
+    padding: 0 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: var(--bg-card-hover);
+    color: var(--text-primary);
+    font-size: 12px;
+    font-family: var(--font-family);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard);
+
+    &:hover,
+    &.is-open {
+      border-color: var(--accent);
+    }
+  }
+
+  &__arrow {
+    opacity: 0.7;
+    transition: transform var(--dur-fast) var(--ease-standard);
+  }
+
+  &__btn.is-open &__arrow {
+    transform: rotate(180deg);
+  }
+
+  &__menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    min-width: 100%;
+    max-height: min(60vh, 320px);
+    overflow-y: auto;
+    padding: 6px;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: var(--sidebar-bg);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
+    z-index: 100;
+    transform-origin: top left;
+    animation: wkDdIn 0.16s var(--ease-soft);
+  }
+
+  &__opt {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    padding: 8px 12px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    font-family: var(--font-family);
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard);
+
+    &:hover:not(:disabled) {
+      background: var(--bg-card-hover);
+      color: var(--text-primary);
+    }
+
+    &.active {
+      background: color-mix(in srgb, var(--accent) 15%, transparent);
+      color: var(--accent-text);
+      font-weight: 600;
+    }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+  }
+
+  &__check {
+    width: 13px;
+    height: 13px;
+    flex: none;
+  }
+}
+
+@keyframes wkDdIn {
+  from {
+    opacity: 0;
+    transform: scale(0.98) translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 .wk-toggle {
   display: inline-flex;
   align-items: center;
