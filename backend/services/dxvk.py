@@ -297,17 +297,22 @@ def select_version(version: str) -> dict:
 
 
 def _version_meta(version: str) -> dict:
-    """选中版本对应的 tag 与资产文件名（用于镜像测速 + 下载）。"""
+    """选中版本对应的 tag 与资产文件名（用于镜像测速 + 下载）。
+
+    版本为空时回落到**列表里最新的一版**：`selected_version` 为 None 时
+    直接拼 URL 会得到 `.../download/v/dxvk-.tar.gz` 这种必然 404 的链接。
+    """
     vs = _fetch_versions()
+    if not vs:
+        raise RuntimeError("查不到 DXVK 的可用版本（GitHub 访问失败？）")
+    if not version:
+        version = vs[0]["version"]
     for v in vs:
         if v["version"] == version or v["tag"] == version:
             return {"tag": v["tag"], "filename": v["url"].rsplit("/", 1)[-1], "url": v["url"]}
-    # 兜底：拼标准 tag / 文件名
-    return {
-        "tag": f"v{version}",
-        "filename": f"dxvk-{version}.tar.gz",
-        "url": f"https://github.com/{DXVK_REPO}/releases/download/v{version}/dxvk-{version}.tar.gz",
-    }
+    v = vs[0]
+    print(f"[DXVK] 版本 {version!r} 不在列表里，回落到最新 {v['version']}")
+    return {"tag": v["tag"], "filename": v["url"].rsplit("/", 1)[-1], "url": v["url"]}
 
 
 def _best_download_url(version: str) -> str:

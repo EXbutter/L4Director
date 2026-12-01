@@ -149,28 +149,37 @@ def mirror_candidates(repo: str, tag: str, filename: str) -> list[dict]:
 
 def fastest_mirror(repo: str, tag: str, filename: str,
                    fetch_bytes: int = 2 * 1024 * 1024,
-                   max_seconds_each: float = 6.0) -> dict:
-    """对 GitHub 直连 + 各镜像逐一测速，选最快的。
+                   max_seconds_each: float = 4.0) -> dict:
+    """对 GitHub 直连 + 各镜像**并发**测速，选最快的。
+
+    并发而不是串行：串行时一个超时的镜像就能拖 6 秒，5 个源最坏要 30 秒，
+    用户点「一键安装」后长时间卡在测速阶段。并发后总耗时 ≈ 最慢的那个源。
 
     返回 {ok, name, url, speed_mbps}；全部失败时 ok=False，url 回落到 GitHub 直连
     （让上层仍然能尝试下载，而不是直接判死）。
     """
+    from concurrent.futures import ThreadPoolExecutor
+
     candidates = mirror_candidates(repo, tag, filename)
-    best: Optional[dict] = None
-    for c in candidates:
+    if not candidates:
+        return {"ok": False, "name": "GitHub 直连", "url": "", "speed_mbps": 0.0}
+
+    def _probe(c: dict) -> Optional[dict]:
         r = speed_test(c["url"], fetch_bytes=fetch_bytes, max_seconds=max_seconds_each)
         if not r["ok"]:
-            continue
-        if best is None or r["speed_mbps"] > best["speed_mbps"]:
-            best = {"name": c["name"], "url": c["url"], "speed_mbps": r["speed_mbps"]}
-    if best:
+            return None
+        return {"name": c["name"], "url": c["url"], "speed_mbps": r["speed_mbps"]}
+
+    results: list[dict] = []
+    with ThreadPoolExecutor(max_workers=len(candidates)) as pool:
+        for res in pool.map(_probe, candidates):
+            if res:
+                results.append(res)
+
+    if results:
+        best = max(results, key=lambda x: x["speed_mbps"])
         best["ok"] = True
         return best
     # 全失败：回落直连，给下载一个机会
-    direct = next((c for c in candidates if c["name"] == "GitHub 直连"), candidates[0] if candidates else None)
-    return {
-        "ok": False,
-        "name": direct["name"] if direct else "GitHub 直连",
-        "url": direct["url"] if direct else "",
-        "speed_mbps": 0.0,
-    }
+    direct = next((c for c in candidates if c["name"] == "GitHub 直连"), candidates[0])
+    return {"ok": False, "name": direct["name"], "url": direct["url"], "speed_mbps": 0.0}

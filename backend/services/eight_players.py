@@ -533,15 +533,24 @@ def select_version(version: str) -> dict:
 
 
 def _sm_version_meta(version: str) -> dict:
+    """把版本号解析成 {tag, filename, url}。
+
+    版本为空时回落到**列表里最新的一版**：前端还没选过版本、或状态被重置时
+    `selected_version` 可能是 None，直接拼 URL 会得到
+    `.../releases/download//sourcemod--git--windows.zip` 这种 404 链接。
+    """
     vs = _fetch_sm_versions()
+    if not vs:
+        raise RuntimeError("查不到 SourceMod 的可用版本（GitHub 访问失败？）")
+    if not version:
+        version = vs[0]["version"]
     for v in vs:
         if v["version"] == version or v["tag"] == version:
             return {"tag": v["tag"], "filename": v["url"].rsplit("/", 1)[-1], "url": v["url"]}
-    return {
-        "tag": version,
-        "filename": f"sourcemod-{version}-git-{version}-windows.zip",
-        "url": f"https://github.com/{SOURCEMOD_REPO}/releases/download/{version}/sourcemod-{version}-git-{version}-windows.zip",
-    }
+    # 版本不在列表里：用最新一版，别拼一个必然 404 的 URL
+    v = vs[0]
+    print(f"[8P] 版本 {version!r} 不在列表里，回落到最新 {v['version']}")
+    return {"tag": v["tag"], "filename": v["url"].rsplit("/", 1)[-1], "url": v["url"]}
 
 
 def _best_download_url(version: str) -> str:
