@@ -557,6 +557,14 @@ export function MyModsPage() {
   const [orderList, setOrderList] = useState<{ key: string; enabled: boolean }[]>([]);
   const [orderLoading, setOrderLoading] = useState(false);
   const [orderSaving, setOrderSaving] = useState(false);
+  /** 拖拽排序：正在拖的源索引 / 当前悬停的目标索引 */
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [dragOver, setDragOver] = useState<number | null>(null);
+  const orderListRef = useRef<HTMLUListElement | null>(null);
+  /** 自动滚动：鼠标靠近上下边界时持续滚动的 rAF 句柄与方向 */
+  const autoScrollRef = useRef<{ raf: number; dir: number } | null>(null);
+  /** 每个条目的 DOM 节点，用于拖拽时算目标位置 */
+  const orderItemRefs = useRef<Map<number, HTMLLIElement>>(new Map());
   // 右键菜单里「+ 新建标签」的输入框内容（null = 输入框没展开）。
   // 和筛选栏那个分开存：两处可能同时开着，共用一个状态会互相串内容。
   const [newTagDraft, setNewTagDraft] = useState<string | null>(null);
@@ -1359,6 +1367,101 @@ export function MyModsPage() {
     });
   }, []);
 
+  /** 把第 from 项移动到第 to 项的位置（拖拽排序用） */
+  const moveOrderTo = useCallback((from: number, to: number) => {
+    setOrderList((prev) => {
+      if (from === to || from < 0 || to < 0 || from >= prev.length || to >= prev.length) return prev;
+      const next = [...prev];
+      const [item] = next.splice(from, 1);
+      next.splice(to, 0, item);
+      return next;
+    });
+  }, []);
+
+  /** 输入序号跳转：把第 from 项插到序号 target（1-based）处 */
+  const jumpOrderTo = useCallback((from: number, target: number) => {
+    const to = Math.max(0, Math.min(orderList.length - 1, target - 1));
+    moveOrderTo(from, to);
+  }, [orderList.length, moveOrderTo]);
+
+  /** 停止边界自动滚动 */
+  const stopAutoScroll = useCallback(() => {
+    const s = autoScrollRef.current;
+    if (s) {
+      cancelAnimationFrame(s.raf);
+      autoScrollRef.current = null;
+    }
+  }, []);
+
+  /**
+   * 靠近列表上下边界时自动滚动。
+   * 每帧按距离边界的远近决定速度（越靠边越快），到顶/到底自然停住。
+   */
+  const startAutoScroll = useCallback((dir: number) => {
+    if (autoScrollRef.current) return;
+    const step = () => {
+      const el = orderListRef.current;
+      if (!el) {
+        autoScrollRef.current = null;
+        return;
+      }
+      el.scrollTop += dir * 9;
+      const atTop = el.scrollTop <= 0;
+      const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+      if ((dir < 0 && atTop) || (dir > 0 && atBottom)) {
+        autoScrollRef.current = null;
+        return;
+      }
+      const s = autoScrollRef.current;
+      if (!s) return;
+      s.raf = requestAnimationFrame(step);
+    };
+    autoScrollRef.current = { raf: requestAnimationFrame(step), dir };
+  }, []);
+
+  /** 拖拽经过：根据指针位置算当前悬停的条目索引，并处理边界自动滚动 */
+  const handleOrderDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    const el = orderListRef.current;
+    if (!el) return;
+
+    const rect = el.getBoundingClientRect();
+    const EDGE = 48;      // 距边界多少像素内触发自动滚动
+    const y = e.clientY;
+    if (y < rect.top + EDGE) {
+      stopAutoScroll();
+      startAutoScroll(-1);
+    } else if (y > rect.bottom - EDGE) {
+      stopAutoScroll();
+      startAutoScroll(1);
+    } else {
+      stopAutoScroll();
+    }
+
+    // 命中哪一项：取第一个「指针在其下半区之上」的项
+    let over = orderList.length - 1;
+    for (let i = 0; i < orderList.length; i += 1) {
+      const node = orderItemRefs.current.get(i);
+      if (!node) continue;
+      const r = node.getBoundingClientRect();
+      if (y < r.top + r.height / 2) {
+        over = i;
+        break;
+      }
+    }
+    setDragOver(over);
+  }, [orderList.length, startAutoScroll, stopAutoScroll]);
+
+  /** 拖拽结束：把源项移动到目标位置 */
+  const handleOrderDrop = useCallback(() => {
+    stopAutoScroll();
+    if (dragFrom !== null && dragOver !== null) {
+      moveOrderTo(dragFrom, dragOver);
+    }
+    setDragFrom(null);
+    setDragOver(null);
+  }, [dragFrom, dragOver, moveOrderTo, stopAutoScroll]);
+
   /** 保存顺序到 addonlist.txt（只提交已启用条目的 key） */
   const saveOrder = useCallback(async () => {
     setOrderSaving(true);
@@ -1865,7 +1968,13 @@ export function MyModsPage() {
                   没有已启用的 Mod。先启用几个再调整加载顺序。
                 </div>
               ) : (
-                <ul className="order-drawer__list">
+                <ul
+                  className="order-drawer__list"
+                  ref={orderListRef}
+                  onDragOver={handleOrderDragOver}
+                  onDrop={handleOrderDrop}
+                  onDragLeave={stopAutoScroll}
+                >
                   {orderList.map(({ key }, i) => {
                     // addonlist 的 key：本地 = "xxx.vpk"，工坊 = "workshop\xxx.vpk"
                     // 用 normalizeModKey + is_workshop 匹配到对应的 ModData，才能显示正确名称与封面
@@ -1875,8 +1984,33 @@ export function MyModsPage() {
                       || mods.find((mm) => normalizeModKey(mm.name) === norm);
                     const title = m ? getModTitle(m, getModDisplayName(m.name) || undefined) : key;
                     const thumb = m ? resolveUrl(m.thumbnail_url) : null;
+                    const cls = [
+                      'order-drawer__item',
+                      dragFrom === i ? 'is-dragging' : '',
+                      dragOver === i && dragFrom !== null && dragFrom !== i ? 'is-drop-target' : '',
+                    ].filter(Boolean).join(' ');
                     return (
-                      <li key={key} className="order-drawer__item">
+                      <li
+                        key={key}
+                        className={cls}
+                        ref={(el) => {
+                          if (el) orderItemRefs.current.set(i, el);
+                          else orderItemRefs.current.delete(i);
+                        }}
+                        draggable
+                        onDragStart={(e) => {
+                          setDragFrom(i);
+                          // 自定义拖拽影像：默认影像带整行样式，会盖住列表
+                          e.dataTransfer.effectAllowed = 'move';
+                          try { e.dataTransfer.setData('text/plain', String(i)); } catch { /* ignore */ }
+                        }}
+                        onDragEnd={() => {
+                          stopAutoScroll();
+                          setDragFrom(null);
+                          setDragOver(null);
+                        }}
+                      >
+                        <span className="order-drawer__grip" title="按住拖动排序">⋮⋮</span>
                         <span className="order-drawer__idx">{i + 1}</span>
                         <span className="order-drawer__thumb">
                           {thumb ? (
@@ -1897,6 +2031,25 @@ export function MyModsPage() {
                           <span className="order-drawer__key" title={key}>{key}</span>
                         </span>
                         <span className="order-drawer__actions">
+                          <input
+                            type="number"
+                            className="order-drawer__num"
+                            min={1}
+                            max={orderList.length}
+                            defaultValue={i + 1}
+                            key={`num-${i}-${key}`}
+                            title={`输入序号跳转（1~${orderList.length}）`}
+                            onClick={(e) => e.stopPropagation()}
+                            onKeyDown={(e) => {
+                              if (e.key !== 'Enter') return;
+                              const v = parseInt((e.target as HTMLInputElement).value, 10);
+                              if (!Number.isNaN(v)) jumpOrderTo(i, v);
+                            }}
+                            onBlur={(e) => {
+                              const v = parseInt(e.target.value, 10);
+                              if (!Number.isNaN(v) && v !== i + 1) jumpOrderTo(i, v);
+                            }}
+                          />
                           <button
                             className="order-drawer__move"
                             disabled={i === 0}
