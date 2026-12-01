@@ -16,6 +16,12 @@
 
 .wk-top {
   flex-shrink: 0;
+  // 顶栏里的排序/时间下拉是绝对定位的浮层，会伸到下方列表区域之上。
+  // 这里必须自成一个「压在内容之上」的堆叠上下文：backdrop-filter 本来就会创建
+  // 堆叠上下文，但没给 z-index 时它仍按文档顺序排在 .wk-main 之下 ——
+  // 结果就是下拉菜单被下面的卡片区盖住（表现为只露出一小截）。
+  position: relative;
+  z-index: 20;
   padding: 10px 14px 8px;
   border-bottom: 1px solid var(--border-color);
   // 用半透明的 --bg-card（会乘 --ui-alpha，跟着「界面透明度」滑杆变），
