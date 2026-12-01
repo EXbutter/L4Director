@@ -654,7 +654,37 @@ def _install_sourcemod(archive: Path, version: str) -> None:
         set_setting(SOURCEMOD_VERSION_KEY, version)
     except Exception as e:
         print(f"[8P] 记录 SourceMod 版本失败：{e}")
+
+    # 兜底：确保「让 MetaMod 加载 SourceMod」的入口 vdf 一定存在。
+    # SourceMod 官方 zip 里有 addons/metamod/sourcemod.vdf，但若这层目录被
+    # 其它步骤动过（比如重装 MetaMod 会重建 addons/metamod），这个文件就可能丢失，
+    # 结果就是 metamod 加载成功、sourcemod 却不在 plugin_print 里。这里强制补写。
+    _ensure_sourcemod_loader_vdf()
+
     _state.set(sourcemod_installed=True, sourcemod_version=version)
+
+
+def _ensure_sourcemod_loader_vdf() -> None:
+    """确保 addons/metamod/sourcemod.vdf 存在且指向 sourcemod_mm。"""
+    a = addons_dir()
+    if not a:
+        return
+    vdf = a / "metamod" / "sourcemod.vdf"
+    try:
+        if vdf.exists() and vdf.stat().st_size > 0:
+            return
+        vdf.parent.mkdir(parents=True, exist_ok=True)
+        content = (
+            '"Metamod Plugin"\n'
+            "{\n"
+            '\t"alias"\t\t"sourcemod"\n'
+            '\t"file"\t\t"addons/sourcemod/bin/sourcemod_mm"\n'
+            "}\n"
+        )
+        vdf.write_text(content, encoding="ascii")
+        print(f"[8P] 补写 sourcemod 加载入口：{vdf}")
+    except Exception as e:
+        print(f"[8P] 补写 sourcemod.vdf 失败：{e}")
 
 
 def _uninstall_sourcemod() -> None:
