@@ -12,7 +12,7 @@ import { showToast } from './Toast';
 import { confirmDialog } from './ConfirmDialog';
 import './ToolsPage.scss';
 
-const PHASE_LABEL: Record<string, string> = {
+const DXVK_PHASE_LABEL: Record<string, string> = {
   idle: '空闲',
   download: '正在下载 DXVK…',
   extract: '正在解压…',
@@ -23,10 +23,160 @@ const PHASE_LABEL: Record<string, string> = {
   error: '出错了',
 };
 
+const EIGHT_PHASE_LABEL: Record<string, string> = {
+  idle: '空闲',
+  fetch: '正在查询工坊…',
+  download: '正在下载 8 人 Mod…',
+  install: '正在安装…',
+  config: '正在写入配置…',
+  uninstall: '正在卸载…',
+  unconfig: '正在还原配置…',
+  done: '完成',
+  error: '出错了',
+};
+
 function fmtBytes(n: number): string {
   if (!n || n < 0) return '';
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function EightPlayersCard() {
+  const { eightPlayersInfo, fetchEightPlayers, installEightPlayers, uninstallEightPlayers, cancelEightPlayers } = useStore(
+    useShallow((s) => ({
+      eightPlayersInfo: s.eightPlayersInfo,
+      fetchEightPlayers: s.fetchEightPlayers,
+      installEightPlayers: s.installEightPlayers,
+      uninstallEightPlayers: s.uninstallEightPlayers,
+      cancelEightPlayers: s.cancelEightPlayers,
+    })),
+  );
+
+  useEffect(() => {
+    void fetchEightPlayers();
+    const id = window.setInterval(() => void fetchEightPlayers(), 1000);
+    return () => window.clearInterval(id);
+  }, [fetchEightPlayers]);
+
+  const info = eightPlayersInfo;
+  const busy = !!info?.busy;
+  const installed = !!info?.installed;
+  const configured = !!info?.cfg_configured;
+  const phase = info?.phase || 'idle';
+  const hasGame = !!info?.vpk_path;
+  const progress = info && info.percent >= 0 ? Math.min(100, info.percent) : null;
+
+  const handleInstall = async () => {
+    if (busy) return;
+    const ok = await confirmDialog({
+      title: '安装 8 人插件',
+      tone: 'warning',
+      description: (
+        <>
+          会下载创意工坊 <strong>Eight-person mod</strong>（ID {info?.workshop_id || '2539311505'}）到
+          <code>{info?.vpk_path || 'addons'}</code>，并向 <code>autoexec.cfg</code> 写入
+          <code> sv_allow_lobby_connect_only 0</code> 等 8 人配置。
+        </>
+      ),
+      note: '仅装本 Mod 无法 8 人联机，还需自行安装 SourceMod 相关插件（工坊作者已说明）。写前会备份原文件，卸载可还原。',
+      confirmText: '开始安装',
+    });
+    if (!ok) return;
+    const err = await installEightPlayers();
+    if (!err) void fetchEightPlayers();
+  };
+
+  const handleUninstall = async () => {
+    if (busy) return;
+    const ok = await confirmDialog({
+      title: '卸载 8 人插件',
+      tone: 'warning',
+      description: '将移除 8 人 Mod VPK，并从 autoexec.cfg 删除本工具写入的配置区块（备份可还原）。',
+      confirmText: '卸载',
+    });
+    if (!ok) return;
+    const err = await uninstallEightPlayers();
+    if (!err) void fetchEightPlayers();
+  };
+
+  return (
+    <div className="tool-card">
+      <div className="tool-card__head">
+        <div className="tool-card__title">
+          <span className="tool-card__glyph">8</span>
+          <div>
+            <h3>8 人插件</h3>
+            <p>下载 8 人房间 Mod 并写入联机配置（sv_allow_lobby_connect_only 0）</p>
+          </div>
+        </div>
+        <span className={`tool-card__state${installed ? ' is-on' : ''}`}>
+          {busy ? '运行中' : installed ? (configured ? '已安装+已配置' : '已安装') : '未安装'}
+        </span>
+      </div>
+
+      <div className="tool-card__body">
+        {!hasGame ? (
+          <div className="tool-card__hint tool-card__hint--warn">
+            找不到 addons 目录，请先在「设置」里配置 Addons 目录。
+          </div>
+        ) : (
+          <div className="tool-card__path" title={info?.vpk_path || ''}>
+            {info?.vpk_path}
+          </div>
+        )}
+
+        {busy && (
+          <div className="tool-card__progress">
+            <div className="tool-card__progress-label">
+              <span>{EIGHT_PHASE_LABEL[phase] || phase}</span>
+              <span>
+                {progress !== null
+                  ? `${progress.toFixed(0)}%`
+                  : info?.downloaded
+                    ? fmtBytes(info.downloaded)
+                    : ''}
+              </span>
+            </div>
+            <div className="tool-card__track">
+              <span
+                className="tool-card__fill"
+                style={progress !== null ? { width: `${Math.max(2, progress)}%` } : undefined}
+              />
+            </div>
+            {phase === 'download' && (
+              <button className="tool-card__cancel" onClick={() => void cancelEightPlayers()}>
+                取消
+              </button>
+            )}
+          </div>
+        )}
+
+        {!busy && info?.error && (
+          <div className="tool-card__hint tool-card__hint--error">{info.error}</div>
+        )}
+      </div>
+
+      <div className="tool-card__actions">
+        {!installed ? (
+          <button
+            className="tool-btn tool-btn--primary"
+            onClick={() => void handleInstall()}
+            disabled={busy || !hasGame}
+            title={!hasGame ? '请先配置 Addons 目录' : '下载并安装 8 人插件'}
+          >
+            一键安装
+          </button>
+        ) : (
+          <button className="tool-btn" onClick={() => void handleUninstall()} disabled={busy}>
+            卸载
+          </button>
+        )}
+        <span className="tool-card__footnote">
+          仅装 Mod 不能 8 人联机，还需 SourceMod 插件；本工具负责 Mod + 配置，均可回退。
+        </span>
+      </div>
+    </div>
+  );
 }
 
 function DxvkCard() {
@@ -115,7 +265,7 @@ function DxvkCard() {
         {busy && (
           <div className="tool-card__progress">
             <div className="tool-card__progress-label">
-              <span>{PHASE_LABEL[phase] || phase}</span>
+              <span>{DXVK_PHASE_LABEL[phase] || phase}</span>
               <span>
                 {progress !== null
                   ? `${progress.toFixed(0)}%`
@@ -186,6 +336,7 @@ export function ToolsPage() {
 
       <div className="tools-grid">
         <DxvkCard />
+        <EightPlayersCard />
       </div>
     </div>
   );

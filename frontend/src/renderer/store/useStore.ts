@@ -602,6 +602,12 @@ interface AppState {
   installDxvk: () => Promise<string | null>;
   uninstallDxvk: () => Promise<string | null>;
   cancelDxvk: () => Promise<void>;
+  // ===== v1.4.0「工具 · 8 人插件」=====
+  eightPlayersInfo: EightPlayersInfo | null;
+  fetchEightPlayers: () => Promise<void>;
+  installEightPlayers: () => Promise<string | null>;
+  uninstallEightPlayers: () => Promise<string | null>;
+  cancelEightPlayers: () => Promise<void>;
 }
 
 // ===== v1.4.0「工具 · DXVK」=====
@@ -633,6 +639,23 @@ export interface DxvkActions {
   installDxvk: () => Promise<string | null>;
   uninstallDxvk: () => Promise<string | null>;
   cancelDxvk: () => Promise<void>;
+}
+
+// ===== v1.4.0「工具 · 8 人插件」=====
+
+export interface EightPlayersInfo {
+  workshop_id: string;
+  vpk_path: string | null;
+  cfg_path: string | null;
+  game_dir: string | null;
+  installed: boolean;
+  cfg_configured: boolean;
+  busy: boolean;
+  phase: string;
+  percent: number;
+  downloaded: number;
+  total: number;
+  error: string | null;
 }
 
 let API_BASE = 'http://127.0.0.1:8288';
@@ -1034,6 +1057,7 @@ export const useStore = create<AppState>((set, get) => ({
   diagnoseReport: null,
   diagnoseLoading: false,
   dxvkInfo: null,
+  eightPlayersInfo: null,
   
   exportLogs: async () => {
     // 1) 后端在线时优先走后端 API（含 mods 快照等更完整信息）
@@ -1993,6 +2017,56 @@ export const useStore = create<AppState>((set, get) => ({
   cancelDxvk: async () => {
     try {
       await fetch(`${API_BASE}/api/tools/dxvk/cancel`, { method: 'POST' });
+    } catch {
+      /* ignore */
+    }
+  },
+
+  // ===== v1.4.0「工具 · 8 人插件」=====
+  fetchEightPlayers: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/tools/eight-players`);
+      if (!res.ok) return;
+      set({ eightPlayersInfo: (await res.json()) as EightPlayersInfo });
+    } catch {
+      /* 轮询失败静默 */
+    }
+  },
+  installEightPlayers: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/tools/eight-players/install`, { method: 'POST' });
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        const msg = data?.detail || '安装失败';
+        showToast(msg, 'error');
+        return msg;
+      }
+      return null;
+    } catch {
+      const msg = '无法连接到后端服务';
+      showToast(msg, 'error');
+      return msg;
+    }
+  },
+  uninstallEightPlayers: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/tools/eight-players/uninstall`, { method: 'POST' });
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        const msg = data?.detail || '卸载失败';
+        showToast(msg, 'error');
+        return msg;
+      }
+      return null;
+    } catch {
+      const msg = '无法连接到后端服务';
+      showToast(msg, 'error');
+      return msg;
+    }
+  },
+  cancelEightPlayers: async () => {
+    try {
+      await fetch(`${API_BASE}/api/tools/eight-players/cancel`, { method: 'POST' });
     } catch {
       /* ignore */
     }

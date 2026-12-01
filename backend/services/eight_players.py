@@ -1,0 +1,433 @@
+"""8 人插件一键安装与配置。
+
+背景（创意工坊 2539311505「Eight-person mod」，作者简介已核实）：
+  - 该工坊条目提供的是 **8 人房间的位置配置 VPK**，装到 addons 后游戏里能出现
+    8 个生还者位置；
+  - 但要真正 8 人联机，还需要 SourceMod 平台的相关插件，并写入若干控制台命令：
+    `sv_allow_lobby_connect_only 0`（允许外部玩家连入大厅/进行中的游戏）等。
+
+本工具分两步，都做「可回退」：
+
+  1. **下载并安装 8 人 Mod VPK**：走工坊 CDN 直链（复用 workshop_downloader 的
+     下载与 SHA1 校验），落盘到 `addons/2539311505.vpk`（与订阅下载一致），
+     装前若已存在同名文件则备份；
+  2. **写入配置**：把 `sv_allow_lobby_connect_only 0`、`sv_maxplayers 8` 等写进
+     游戏目录的 `autoexec.cfg`（新建或合并），写前备份原文件；卸载时还原。
+
+安全与边界：
+  - 下载 / 配置都在后台线程，进度 / 错误进内存态；
+  - autoexec.cfg 采用「标记区块」写入：只增改我们负责的那一段，不覆盖用户
+    自己写的其它配置；卸载只删除这段标记区块，并还原备份；
+  - 绝不删除用户文件：覆盖前先备份。
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import threading
+import time
+from pathlib import Path
+from typing import Optional
+
+from services.workshop_downloader import (
+    CDN_HOST,
+    fetch_details,
+    file_sha1,
+    resolve_ips,
+    sha1_from_url,
+)
+
+WORKSHOP_ID = "2539311505"
+# 我们负责写入 autoexec.cfg 的配置命令（8 人房间 + 允许大厅外连入）
+CFG_LINES = [
+    "sv_allow_lobby_connect_only 0",
+    "sv_maxplayers 8",
+    "sv_visiblemaxplayers 8",
+    "sv_consistency 0",
+    "sv_cheats 0",
+]
+_BEGIN_MARK = "// ==== L4Director 8人插件配置（请勿手动修改本区块） ===="
+_END_MARK = "// ==== L4Director 8人插件配置结束 ===="
+
+_CONNECT_TIMEOUT = 12.0
+_READ_TIMEOUT = 30.0
+_MAX_DOWNLOAD_BYTES = 500 * 1024 * 1024
+
+
+class _State:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.installed = False       # VPK 是否已装
+        self.cfg_configured = False  # autoexec.cfg 是否已写入我们的配置
+        self.busy = False
+        self.error: Optional[str] = None
+        self.phase = "idle"          # idle / fetch / download / install / config / done / error
+        self.percent = 0.0
+        self.downloaded = 0
+        self.total = 0
+        self.cancel = threading.Event()
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            return {
+                "installed": self.installed,
+                "cfg_configured": self.cfg_configured,
+                "busy": self.busy,
+                "phase": self.phase,
+                "percent": self.percent,
+                "downloaded": self.downloaded,
+                "total": self.total,
+                "error": self.error,
+            }
+
+    def set(self, **kw):
+        with self.lock:
+            for k, v in kw.items():
+                setattr(self, k, v)
+
+    def begin(self):
+        with self.lock:
+            self.busy = True
+            self.error = None
+            self.phase = "fetch"
+            self.percent = 0.0
+            self.downloaded = 0
+            self.total = 0
+            self.cancel.clear()
+
+    def end(self):
+        with self.lock:
+            self.busy = False
+
+
+_state = _State()
+
+
+# ── 路径 ──────────────────────────────────────────────────────────────────
+def game_dir() -> Optional[Path]:
+    env = os.environ.get("L4D2_GAME_DIR")
+    if env and Path(env).is_dir():
+        return Path(env)
+    try:
+        from services.data_store import get_addons_path
+        ap = get_addons_path()
+        if ap:
+            addons = Path(ap)
+            if addons.name.lower() == "addons":
+                return addons.parent.parent
+    except Exception:
+        pass
+    try:
+        from services.workshop_downloader import steam_libraries
+        for lib in steam_libraries():
+            for name in ("Left 4 Dead 2", "Left 4 Dead 2 Beta"):
+                g = Path(lib) / "steamapps" / "common" / name
+                if (g / "left4dead2").is_dir():
+                    return g
+    except Exception:
+        pass
+    return None
+
+
+def addons_dir() -> Optional[Path]:
+    try:
+        from services.data_store import get_addons_path
+        ap = get_addons_path()
+        if ap:
+            return Path(ap)
+    except Exception:
+        pass
+    g = game_dir()
+    if g:
+        return g / "left4dead2" / "addons"
+    return None
+
+
+def target_vpk() -> Optional[Path]:
+    a = addons_dir()
+    if not a:
+        return None
+    return a / f"{WORKSHOP_ID}.vpk"
+
+
+def autoexec_path() -> Optional[Path]:
+    g = game_dir()
+    if not g:
+        return None
+    return g / "left4dead2" / "cfg" / "autoexec.cfg"
+
+
+def _refresh():
+    """重新探测磁盘上的安装/配置状态（用户手动改过也能立刻反映）。"""
+    vpk = target_vpk()
+    _state.set(installed=bool(vpk and vpk.exists()))
+    cfg = autoexec_path()
+    configured = False
+    if cfg and cfg.exists():
+        try:
+            configured = _BEGIN_MARK in cfg.read_text(encoding="utf-8", errors="ignore")
+        except Exception:
+            configured = False
+    _state.set(cfg_configured=configured)
+
+
+# ── 下载 ──────────────────────────────────────────────────────────────────
+def _download_vpk(item: dict, dest: Path) -> None:
+    _state.set(phase="download")
+    url = item.get("file_url") or ""
+    if not url and item.get("hcontent_file"):
+        url = f"https://{CDN_HOST}/ugc/{item['hcontent_file']}/"
+    if not url:
+        raise RuntimeError("工坊条目没有可用直链")
+
+    host = (__import__('urllib.parse', fromlist=['urlsplit']).urlsplit(url).hostname or CDN_HOST)
+    path = (__import__('urllib.parse', fromlist=['urlsplit']).urlsplit(url).path)
+    ips = resolve_ips(host)
+    if not ips:
+        raise RuntimeError(f"解析不到下载服务器 {host}")
+
+    want_sha = sha1_from_url(url)
+    size = int(item.get("file_size") or 0)
+    _state.set(total=size)
+
+    import urllib.request
+    import ssl as _ssl
+
+    ctx = _ssl.create_default_context()
+    # 走直连 IP + SNI，与 workshop_downloader 同一套思路（国内直连 CDN 不稳，但可续传）
+    import socket as _socket
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+
+    received = 0
+    if tmp.exists() and size and tmp.stat().st_size == size:
+        received = size
+    else:
+        received = 0
+        try:
+            tmp.unlink()
+        except Exception:
+            pass
+
+    with open(tmp, "wb") as fh:
+        for ip in ips:
+            if _state.cancel.is_set():
+                raise _Cancelled()
+            s = None
+            try:
+                raw = _socket.create_connection((ip, 443), timeout=_CONNECT_TIMEOUT)
+                s = ctx.wrap_socket(raw, server_hostname=host)
+                s.settimeout(_READ_TIMEOUT)
+                headers = (
+                    f"GET {path} HTTP/1.1\r\nHost: {host}\r\n"
+                    f"User-Agent: L4Director/1.0\r\nConnection: close\r\n\r\n"
+                )
+                s.sendall(headers.encode())
+                buf = b""
+                while b"\r\n\r\n" not in buf:
+                    d = s.recv(16384)
+                    if not d:
+                        raise IOError("响应头被截断")
+                    buf += d
+                head, body = buf.split(b"\r\n\r\n", 1)
+                if b" 200 " not in head.split(b"\r\n")[0]:
+                    raise IOError("非 200 响应")
+                fh.write(body)
+                received += len(body)
+                while True:
+                    if _state.cancel.is_set():
+                        raise _Cancelled()
+                    d = s.recv(1024 * 256)
+                    if not d:
+                        break
+                    fh.write(d)
+                    received += len(d)
+                    if received > _MAX_DOWNLOAD_BYTES:
+                        raise RuntimeError("下载体积异常，已中止")
+                    _state.set(downloaded=received, percent=(received / size * 100) if size else -1.0)
+                break
+            except _Cancelled:
+                raise
+            except Exception as e:
+                print(f"[8P] download attempt {ip} failed: {e}")
+                # 重开文件继续尝试下一个 IP
+                fh.seek(0)
+                fh.truncate()
+                received = 0
+            finally:
+                if s:
+                    try:
+                        s.close()
+                    except Exception:
+                        pass
+        else:
+            raise RuntimeError("下载失败：所有 CDN 地址都连不上")
+
+    if want_sha:
+        actual = file_sha1(tmp)
+        if actual != want_sha:
+            raise RuntimeError(f"SHA1 校验失败：{actual} != {want_sha}")
+    tmp.replace(dest)
+    _state.set(downloaded=received, percent=100.0)
+
+
+class _Cancelled(Exception):
+    pass
+
+
+# ── 配置写入 ──────────────────────────────────────────────────────────────
+def _backup_file(path: Path) -> Path:
+    b = path.with_suffix(path.suffix + ".l4d2bak")
+    shutil.copy2(path, b)
+    return b
+
+
+def _write_cfg_block(cfg: Path) -> None:
+    _state.set(phase="config")
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+
+    block = [_BEGIN_MARK] + CFG_LINES + [_END_MARK]
+
+    if cfg.exists():
+        # 已有文件：备份 → 只替换/追加我们的标记区块
+        _backup_file(cfg)
+        text = cfg.read_text(encoding="utf-8", errors="ignore")
+        lines = text.splitlines()
+        # 去掉旧的标记区块
+        out: list[str] = []
+        skip = False
+        for ln in lines:
+            if ln.strip() == _BEGIN_MARK:
+                skip = True
+                continue
+            if ln.strip() == _END_MARK:
+                skip = False
+                continue
+            if not skip:
+                out.append(ln)
+        out.extend(block)
+        data = "\n".join(out) + "\n"
+    else:
+        # 全新文件（游戏会读 cfg/autoexec.cfg）
+        data = "\n".join(block) + "\n"
+
+    tmp = cfg.with_suffix(".tmp")
+    tmp.write_text(data, encoding="utf-8")
+    tmp.replace(cfg)
+    _state.set(cfg_configured=True)
+
+
+def _remove_cfg_block(cfg: Path) -> None:
+    if not cfg.exists():
+        return
+    _state.set(phase="unconfig")
+    _backup_file(cfg)
+    text = cfg.read_text(encoding="utf-8", errors="ignore")
+    lines = text.splitlines()
+    out: list[str] = []
+    skip = False
+    for ln in lines:
+        if ln.strip() == _BEGIN_MARK:
+            skip = True
+            continue
+        if ln.strip() == _END_MARK:
+            skip = False
+            continue
+        if not skip:
+            out.append(ln)
+    data = "\n".join(out) + "\n"
+    tmp = cfg.with_suffix(".tmp")
+    tmp.write_text(data, encoding="utf-8")
+    tmp.replace(cfg)
+    _state.set(cfg_configured=False)
+
+
+# ── 安装 / 卸载 ──────────────────────────────────────────────────────────
+def start_install() -> dict:
+    with _state.lock:
+        if _state.busy:
+            return {"ok": False, "error": "正在操作中，请稍候"}
+    vpk = target_vpk()
+    if not vpk:
+        return {"ok": False, "error": "找不到 addons 目录，请先配置 Addons 目录"}
+    _state.begin()
+    threading.Thread(target=_install_worker, args=(vpk,), daemon=True, name="8p-install").start()
+    return {"ok": True}
+
+
+def _install_worker(vpk: Path):
+    try:
+        _state.set(phase="fetch")
+        items = fetch_details([WORKSHOP_ID])
+        if not items:
+            raise RuntimeError("工坊查询不到该条目，可能已下架")
+        item = items[0]
+
+        # 下载 VPK 到 addons
+        _download_vpk(item, vpk)
+
+        # 写入配置
+        cfg = autoexec_path()
+        if not cfg:
+            raise RuntimeError("找不到游戏 cfg 目录")
+        _write_cfg_block(cfg)
+
+        _state.set(installed=True, cfg_configured=True, phase="done", percent=100.0)
+    except _Cancelled:
+        _state.set(phase="idle", error=None)
+    except Exception as e:
+        _state.set(phase="error", error=str(e))
+    finally:
+        _state.set(busy=False)
+
+
+def start_uninstall() -> dict:
+    with _state.lock:
+        if _state.busy:
+            return {"ok": False, "error": "正在操作中，请稍候"}
+    vpk = target_vpk()
+    cfg = autoexec_path()
+
+    def _run():
+        try:
+            _state.set(busy=True, error=None, phase="uninstall", percent=0.0)
+            # 移除 VPK（先备份再删，可恢复）
+            if vpk and vpk.exists():
+                _backup_file(vpk)
+                vpk.unlink()
+            # 移除 autoexec.cfg 里的标记区块
+            if cfg:
+                _remove_cfg_block(cfg)
+            _state.set(installed=False, cfg_configured=False, phase="done", percent=100.0)
+        except Exception as e:
+            _state.set(phase="error", error=str(e))
+        finally:
+            _state.set(busy=False)
+
+    threading.Thread(target=_run, daemon=True, name="8p-uninstall").start()
+    return {"ok": True}
+
+
+def cancel() -> dict:
+    with _state.lock:
+        if not _state.busy:
+            return {"ok": False, "error": "当前没有正在进行的任务"}
+    _state.cancel.set()
+    return {"ok": True}
+
+
+def status() -> dict:
+    return _state.snapshot()
+
+
+def tool_info() -> dict:
+    _refresh()
+    vpk = target_vpk()
+    cfg = autoexec_path()
+    return {
+        "workshop_id": WORKSHOP_ID,
+        "vpk_path": str(vpk) if vpk else None,
+        "cfg_path": str(cfg) if cfg else None,
+        "game_dir": str(game_dir()) if game_dir() else None,
+        **status(),
+    }

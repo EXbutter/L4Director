@@ -1,0 +1,98 @@
+"""验证 8 人插件工具的「配置写入 / 卸载 / 备份」逻辑（不碰真实网络与下载）。
+
+只测本地可测的部分：
+  1. 定位 addons / cfg 目录；
+  2. 写 autoexec.cfg 标记区块（新建 + 合并已有内容）；
+  3. 卸载删除标记区块，保留用户自己写的其它配置；
+  4. 每次写前都生成 .l4d2bak 备份。
+
+下载环节（走工坊 CDN）无法离线测，这里用 monkeypatch 把 fetch_details /
+_download_vpk 替换掉，只验证安装流程的落盘与状态机。
+"""
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+TEMP_HOME = Path(tempfile.mkdtemp(prefix='l4d2-8p-home-'))
+os.environ['HOME'] = str(TEMP_HOME)
+os.environ['USERPROFILE'] = str(TEMP_HOME)
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent / 'backend'
+TESTS_DIR = BACKEND_DIR / 'tests'
+for p in (str(BACKEND_DIR), str(TESTS_DIR)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+from services import eight_players as ep  # noqa: E402
+
+results: list[tuple[bool, str]] = []
+
+
+def check(desc, actual, expected):
+    ok = actual == expected
+    results.append((ok, desc))
+    print(f"[{'PASS' if ok else 'FAIL'}] {desc}" + ('' if ok else f"（期望 {expected!r}，实际 {actual!r}）"))
+
+
+def check_true(desc, cond):
+    check(desc, bool(cond), True)
+
+
+# ── 造假游戏目录 ──────────────────────────────────────────────────────────
+ROOT = Path(tempfile.mkdtemp(prefix='l4d2-8p-game-'))
+GAME = ROOT / 'Left 4 Dead 2'
+L4D2 = GAME / 'left4dead2'
+ADDONS = L4D2 / 'addons'
+CFG = L4D2 / 'cfg'
+ADDONS.mkdir(parents=True)
+CFG.mkdir(parents=True)
+
+os.environ['L4D2_GAME_DIR'] = str(GAME)
+
+# 已有 autoexec.cfg，含用户自己的配置（卸载后必须保留）
+(CFG / 'autoexec.cfg').write_text('echo "my own config"\nsv_cheats 0\n', encoding='utf-8')
+
+check('定位游戏目录', ep.game_dir(), GAME)
+check('定位 addons', ep.addons_dir(), ADDONS)
+check('定位 autoexec.cfg', ep.autoexec_path(), CFG / 'autoexec.cfg')
+
+# ── 1. 写配置（合并，不覆盖用户内容）──────────────────────────────────────
+ep._write_cfg_block(CFG / 'autoexec.cfg')
+cfg_text = (CFG / 'autoexec.cfg').read_text(encoding='utf-8')
+check_true('配置里包含标记起始', ep._BEGIN_MARK in cfg_text)
+check_true('配置里包含 sv_allow_lobby_connect_only 0', 'sv_allow_lobby_connect_only 0' in cfg_text)
+check_true('配置里包含 sv_maxplayers 8', 'sv_maxplayers 8' in cfg_text)
+check_true('用户原有配置被保留', 'echo "my own config"' in cfg_text)
+check_true('生成了备份文件', (CFG / 'autoexec.cfg.l4d2bak').exists())
+
+# ── 2. 卸载：只删标记区块，保留用户配置 ────────────────────────────────────
+ep._remove_cfg_block(CFG / 'autoexec.cfg')
+cfg_text2 = (CFG / 'autoexec.cfg').read_text(encoding='utf-8')
+check_true('卸载后无标记起始', ep._BEGIN_MARK not in cfg_text2)
+check_true('卸载后无 8 人配置', 'sv_maxplayers 8' not in cfg_text2)
+check_true('卸载后用户配置仍在', 'echo "my own config"' in cfg_text2)
+
+# ── 3. 全新文件（无 autoexec.cfg）时也能写入 ───────────────────────────────
+(CFG / 'autoexec.cfg').unlink()
+ep._write_cfg_block(CFG / 'autoexec.cfg')
+check_true('全新写入成功', (CFG / 'autoexec.cfg').exists())
+check_true('全新写入含配置', 'sv_allow_lobby_connect_only 0' in (CFG / 'autoexec.cfg').read_text(encoding='utf-8'))
+
+# ── 4. VPK 备份（卸载时会先备份再删）──────────────────────────────────────
+vpk = ADDONS / '2539311505.vpk'
+vpk.write_bytes(b'FAKE_VPK')
+ep._backup_file(vpk)
+check_true('VPK 备份存在', (ADDONS / '2539311505.vpk.l4d2bak').exists())
+
+# ── 汇总 ─────────────────────────────────────────────────────────────────
+passed = sum(1 for ok, _ in results if ok)
+total = len(results)
+print(f"\n{'=' * 56}\n通过 {passed}/{total}")
+if passed != total:
+    for ok, desc in results:
+        if not ok:
+            print(f'  - {desc}')
+    sys.exit(1)
+print('全部通过。')

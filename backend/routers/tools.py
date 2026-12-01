@@ -1,8 +1,8 @@
-"""工具域路由：DXVK 一键安装 / 卸载 / 状态。"""
+"""工具域路由：DXVK 一键安装、8 人插件一键安装。"""
 
 from fastapi import APIRouter, HTTPException
 
-from services import dxvk
+from services import dxvk, eight_players
 
 router = APIRouter()
 
@@ -34,6 +34,38 @@ def dxvk_uninstall():
 @router.post("/api/tools/dxvk/cancel")
 def dxvk_cancel():
     result = dxvk.cancel()
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error", "无法取消"))
+    return result
+
+
+@router.get("/api/tools/eight-players")
+def eight_players_info():
+    """8 人插件信息 + 当前状态（只读）。"""
+    return eight_players.tool_info()
+
+
+@router.post("/api/tools/eight-players/install")
+def eight_players_install():
+    """后台下载 8 人 Mod VPK 并写 autoexec.cfg 配置。"""
+    result = eight_players.start_install()
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error", "无法开始安装"))
+    return result
+
+
+@router.post("/api/tools/eight-players/uninstall")
+def eight_players_uninstall():
+    """卸载 8 人 Mod 并还原配置。"""
+    result = eight_players.start_uninstall()
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error", "无法卸载"))
+    return result
+
+
+@router.post("/api/tools/eight-players/cancel")
+def eight_players_cancel():
+    result = eight_players.cancel()
     if not result.get("ok"):
         raise HTTPException(status_code=400, detail=result.get("error", "无法取消"))
     return result
