@@ -2337,7 +2337,11 @@ class ModScanner:
                 continue
             m = re.match(r'^"([^"]+)"\s+"(\d+)"', s)
             if m:
-                entries.append(_decode_ansi_key(m.group(1)))
+                raw = _decode_ansi_key(m.group(1))
+                entries.append({
+                    'key': raw,
+                    'enabled': m.group(2) == '1',
+                })
         return {'order': entries, 'total': len(entries)}
 
     def reorder_addonlist(self, ordered_keys: list[str]) -> dict:

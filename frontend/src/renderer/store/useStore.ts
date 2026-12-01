@@ -566,8 +566,8 @@ interface AppState {
   exportPackAsZip: (packId: string) => Promise<boolean>;
   fetchPacks: () => Promise<void>;
   // ===== v1.4.0「加载顺序」=====
-  /** 读取 addonlist 条目顺序（= 加载顺序） */
-  fetchAddonlistOrder: () => Promise<string[]>;
+  /** 读取 addonlist 条目顺序（= 加载顺序），每项 {key, enabled} */
+  fetchAddonlistOrder: () => Promise<{ key: string; enabled: boolean }[]>;
   /** 按给定顺序重排 addonlist 条目，返回是否成功 */
   reorderAddonlist: (order: string[]) => Promise<boolean>;
   renameModDisplayName: (modName: string, newDisplayName: string) => void;
@@ -3012,7 +3012,7 @@ export const useStore = create<AppState>((set, get) => ({
       const res = await fetch(`${API_BASE}/api/mods/addonlist-order`);
       if (!res.ok) return [];
       const data = await res.json();
-      return Array.isArray(data.order) ? (data.order as string[]) : [];
+      return Array.isArray(data.order) ? (data.order as { key: string; enabled: boolean }[]) : [];
     } catch {
       return [];
     }

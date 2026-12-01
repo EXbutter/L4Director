@@ -65,12 +65,31 @@
    L4D2 加载顺序 = addonlist.txt 条目行序（后加载覆盖先加载）。*/
 .order-drawer-mask {
   position: fixed;
-  inset: 0;
+  // 从标题栏下方开始，避免抽屉顶部被标题栏（z-index 100）遮住
+  top: var(--titlebar-height);
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 60;
   background: rgba(0, 0, 0, 0.42);
   display: flex;
   justify-content: flex-end;
   animation: order-mask-in 0.2s var(--ease-standard) backwards;
+
+  // 关闭退场：遮罩淡出 + 抽屉右滑
+  &--closing {
+    animation: order-mask-out 0.2s var(--ease-standard) forwards;
+  }
+}
+
+@keyframes order-mask-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes order-mask-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }
 
 .order-drawer {
@@ -83,6 +102,10 @@
   box-shadow: -12px 0 32px rgba(0, 0, 0, 0.28);
   overflow: hidden;
   animation: order-drawer-in 0.26s var(--ease-soft) backwards;
+
+  .order-drawer-mask--closing & {
+    animation: order-drawer-out 0.26s var(--ease-soft) forwards;
+  }
 
   &__head {
     display: flex;
@@ -184,7 +207,8 @@
     border: 1px solid var(--border-color);
     background: var(--bg-card);
 
-    img {
+    // ThumbImage 渲染的静态首帧小图
+    :global(.thumb-img) {
       width: 100%;
       height: 100%;
       object-fit: cover;
@@ -258,6 +282,35 @@
     background: var(--bg-card);
   }
 
+  // 保存按钮：与全站主按钮一致的实底风格（不再依赖工具页的 .tool-btn）
+  &__save {
+    flex: none;
+    padding: 8px 20px;
+    border: none;
+    border-radius: 9px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 13px;
+    font-weight: 700;
+    font-family: var(--font-family);
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease-standard),
+      transform var(--dur-fast) var(--ease-standard);
+
+    &:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    &:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    &:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+  }
+
   &__hint {
     font-size: 11px;
     color: var(--text-muted);
@@ -270,9 +323,9 @@
   to { transform: none; }
 }
 
-@keyframes order-mask-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
+@keyframes order-drawer-out {
+  from { transform: none; }
+  to { transform: translate3d(34px, 0, 0); }
 }
 
 /* 可折叠容器（grid 0fr → 1fr，不用 max-height —— 内容高度不定时缓动才不会失真） */

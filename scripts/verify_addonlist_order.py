@@ -70,14 +70,18 @@ def check_true(desc, cond):
     check(desc, bool(cond), True)
 
 
-# 1. 读到当前顺序
-order = scanner.get_addonlist_order()['order']
+# 1. 读到当前顺序（现在每项是 {key, enabled}）
+order = [it['key'] for it in scanner.get_addonlist_order()['order']]
 check('读到当前顺序', order, ['a.vpk', 'b.vpk', 'c.vpk', 'd.vpk', 'ghost.vpk'])
+# 启用状态也随顺序返回
+enabled_map = {it['key']: it['enabled'] for it in scanner.get_addonlist_order()['order']}
+check('c.vpk 标记为禁用', enabled_map.get('c.vpk'), False)
+check('d.vpk 标记为启用', enabled_map.get('d.vpk'), True)
 
 # 2. 重排：d, c, b, a（ghost 不在目标里，应保留在最后）
 r = scanner.reorder_addonlist(['d.vpk', 'c.vpk', 'b.vpk', 'a.vpk'])
 check('重排返回 ok', r['status'], 'ok')
-new_order = scanner.get_addonlist_order()['order']
+new_order = [it['key'] for it in scanner.get_addonlist_order()['order']]
 check('重排后顺序', new_order, ['d.vpk', 'c.vpk', 'b.vpk', 'a.vpk', 'ghost.vpk'])
 
 # 3. 启用状态保留
@@ -88,7 +92,7 @@ check('ghost.vpk 仍保留', 'ghost.vpk' in entries, True)
 
 # 4. 目标顺序里缺了某些条目也不丢：只传 a, c，其余原样保留在后面
 r = scanner.reorder_addonlist(['a.vpk', 'c.vpk'])
-order = scanner.get_addonlist_order()['order']
+order = [it['key'] for it in scanner.get_addonlist_order()['order']]
 check('部分重排：a,c 在前', order[:2], ['a.vpk', 'c.vpk'])
 check_true('部分重排：其余条目不丢', set(order) == {'a.vpk', 'c.vpk', 'b.vpk', 'd.vpk', 'ghost.vpk'})
 

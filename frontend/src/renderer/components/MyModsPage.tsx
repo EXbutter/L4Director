@@ -552,7 +552,9 @@ export function MyModsPage() {
   const [syncingSubs, setSyncingSubs] = useState(false);
   /** 加载顺序面板：开关 / 当前顺序 / 拖拽目标 */
   const [orderOpen, setOrderOpen] = useState(false);
-  const [orderList, setOrderList] = useState<string[]>([]);
+  const [orderClosing, setOrderClosing] = useState(false);
+  const orderExitTimer = useRef<number | null>(null);
+  const [orderList, setOrderList] = useState<{ key: string; enabled: boolean }[]>([]);
   const [orderLoading, setOrderLoading] = useState(false);
   const [orderSaving, setOrderSaving] = useState(false);
   // 右键菜单里「+ 新建标签」的输入框内容（null = 输入框没展开）。
@@ -1322,16 +1324,29 @@ export function MyModsPage() {
     }
   }, [refreshAll]);
 
-  /** 打开加载顺序面板：拉当前顺序 */
+  /** 关闭加载顺序抽屉：先播退场动画，再卸载 DOM */
+  const closeOrderPanel = useCallback(() => {
+    if (orderClosing) return;
+    setOrderClosing(true);
+    if (orderExitTimer.current) window.clearTimeout(orderExitTimer.current);
+    orderExitTimer.current = window.setTimeout(() => {
+      setOrderOpen(false);
+      setOrderClosing(false);
+    }, 260);
+  }, [orderClosing]);
+
+  /** 打开加载顺序面板：拉当前顺序（只显示已启用条目） */
   const openOrderPanel = useCallback(async () => {
-    setOrderOpen((v) => !v);
-    if (!orderOpen) {
-      setOrderLoading(true);
-      const list = await fetchAddonlistOrder();
-      setOrderList(list);
-      setOrderLoading(false);
+    if (orderOpen) {
+      closeOrderPanel();
+      return;
     }
-  }, [orderOpen, fetchAddonlistOrder]);
+    setOrderOpen(true);
+    setOrderLoading(true);
+    const list = await fetchAddonlistOrder();
+    setOrderList(list.filter((it) => it.enabled));
+    setOrderLoading(false);
+  }, [orderOpen, closeOrderPanel, fetchAddonlistOrder]);
 
   /** 上移 / 下移一个条目 */
   const moveOrder = useCallback((index: number, delta: number) => {
@@ -1344,11 +1359,11 @@ export function MyModsPage() {
     });
   }, []);
 
-  /** 保存顺序到 addonlist.txt */
+  /** 保存顺序到 addonlist.txt（只提交已启用条目的 key） */
   const saveOrder = useCallback(async () => {
     setOrderSaving(true);
     try {
-      const ok = await reorderAddonlist(orderList);
+      const ok = await reorderAddonlist(orderList.map((it) => it.key));
       if (ok) {
         showToast('已更新加载顺序（写前已自动备份，可在设置里回滚）', 'success');
         refreshAll();
@@ -1828,14 +1843,14 @@ export function MyModsPage() {
            L4D2 的加载顺序 = addonlist.txt 条目行序（后加载覆盖先加载）。
            上下移动条目调整顺序，保存即写回；写前自动历史快照，可回滚。 */}
       {orderOpen && (
-        <div className="order-drawer-mask" onClick={() => setOrderOpen(false)}>
+        <div className={`order-drawer-mask${orderClosing ? ' order-drawer-mask--closing' : ''}`} onClick={closeOrderPanel}>
           <div className="order-drawer" onClick={(e) => e.stopPropagation()}>
             <div className="order-drawer__head">
               <div className="order-drawer__title">
                 <h3>加载顺序</h3>
                 <p>后加载的 Mod 会覆盖先加载的同名资源</p>
               </div>
-              <button className="order-drawer__close" onClick={() => setOrderOpen(false)} aria-label="关闭">
+              <button className="order-drawer__close" onClick={closeOrderPanel} aria-label="关闭">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16">
                   <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
                 </svg>
@@ -1847,11 +1862,11 @@ export function MyModsPage() {
                 <div className="order-drawer__empty">读取中…</div>
               ) : orderList.length === 0 ? (
                 <div className="order-drawer__empty">
-                  addonlist.txt 里还没有条目，先「补全 Addonlist」或启用几个 Mod。
+                  没有已启用的 Mod。先启用几个再调整加载顺序。
                 </div>
               ) : (
                 <ul className="order-drawer__list">
-                  {orderList.map((key, i) => {
+                  {orderList.map(({ key }, i) => {
                     // addonlist 的 key：本地 = "xxx.vpk"，工坊 = "workshop\xxx.vpk"
                     // 用 normalizeModKey + is_workshop 匹配到对应的 ModData，才能显示正确名称与封面
                     const norm = normalizeModKey(key);
@@ -1865,7 +1880,14 @@ export function MyModsPage() {
                         <span className="order-drawer__idx">{i + 1}</span>
                         <span className="order-drawer__thumb">
                           {thumb ? (
-                            <img src={thumb} alt="" loading="lazy" />
+                            <ThumbImage
+                              src={thumb}
+                              alt=""
+                              maxWidth={40}
+                              maxHeight={40}
+                              animation="off"
+                              className="order-drawer__img"
+                            />
                           ) : (
                             <DefaultCover />
                           )}
@@ -1902,7 +1924,7 @@ export function MyModsPage() {
             {orderList.length > 0 && (
               <div className="order-drawer__foot">
                 <button
-                  className="tool-btn tool-btn--primary"
+                  className="order-drawer__save"
                   onClick={() => void saveOrder()}
                   disabled={orderSaving}
                 >
