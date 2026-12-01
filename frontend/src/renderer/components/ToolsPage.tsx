@@ -221,6 +221,13 @@ function EightPlayersCard() {
         {!busy && info?.error && (
           <div className="tool-card__hint tool-card__hint--error">{info.error}</div>
         )}
+
+        {!busy && installed && (
+          <div className="tool-card__hint tool-card__hint--warn">
+            装好后务必用 <code>-insecure</code> 启动游戏（否则引擎会拒载未签名插件，报「No valid
+            signature found」）。用左侧「启动游戏」按钮会自动带上，Steam 直接启动则需在启动项里加。
+          </div>
+        )}
       </div>
 
       <div className="tool-card__actions">

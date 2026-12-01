@@ -29,7 +29,14 @@ def get_game_status():
 
 @router.post("/api/game/launch")
 def launch_game():
-    """启动 L4D2 游戏（通过 Steam 协议启动，避免 VAC -insecure 警告）"""
+    """启动 L4D2 游戏。
+
+    若装了 8 人插件（MetaMod/SourceMod），必须带 `-insecure` 启动：
+    新版 Source 引擎在「安全模式」下会拒绝加载 `addons/` 里未签名的插件 DLL，
+    日志里表现为 `No valid signature found for ...addons\\metamod\\bin\\server.dll`，
+    导致 MetaMod/SourceMod/l4dtoolz 全部加载失败。`-insecure` 关掉这个签名校验。
+    （代价：不能加入 VAC 保护的正规服务器；本地开服和朋友直连不受影响。）
+    """
     # 游戏已经在跑：直接返回，避免重复拉起一个实例
     snapshot = recent_status()
     if snapshot["running"] and is_cache_fresh(snapshot):
@@ -53,20 +60,28 @@ def launch_game():
     except Exception as e:
         print(f"[Launch] Failed to apply mod states to addonlist.txt: {e}")
 
-    # 方法1：通过 Steam 协议启动（推荐，避免 VAC -insecure 警告）
+    # 装了 MetaMod/SourceMod（8 人插件）→ 必须 -insecure，否则未签名插件被引擎拒载
+    extra_args: list[str] = []
     try:
-        # 先检查 Steam 是否安装
+        if (Path(addons_path) / "metamod.vdf").exists():
+            extra_args.append("-insecure")
+    except Exception:
+        pass
+
+    # 方法1：通过 Steam 协议启动（-applaunch 之后的参数会原样传给游戏）
+    try:
         steam_path = get_steam_install_path()
         if steam_path and (steam_path / "Steam.exe").exists():
             steam_exe = str(steam_path / "Steam.exe")
-            # 使用 steam://rungameid/550 来启动 L4D2（550 是 L4D2 的 AppID）
-            subprocess.Popen(
-                [steam_exe, "-applaunch", "550"],
-                cwd=str(steam_path),
-                shell=False
-            )
-            print(f"[Launch] Starting L4D2 via Steam: {steam_exe} -applaunch 550")
-            return {"status": "ok", "message": "游戏已通过 Steam 启动", "method": "steam"}
+            cmd = [steam_exe, "-applaunch", "550"] + extra_args
+            subprocess.Popen(cmd, cwd=str(steam_path), shell=False)
+            print(f"[Launch] Starting L4D2 via Steam: {' '.join(cmd)}")
+            return {
+                "status": "ok",
+                "message": "游戏已通过 Steam 启动" + ("（-insecure 模式，已放行插件）" if extra_args else ""),
+                "method": "steam",
+                "insecure": bool(extra_args),
+            }
     except Exception as e:
         print(f"[Launch] Steam launch failed, trying direct: {e}")
 
@@ -82,11 +97,16 @@ def launch_game():
 
     try:
         subprocess.Popen(
-            [str(exe_path)],
+            [str(exe_path)] + extra_args,
             cwd=str(game_root.parent),
             shell=True
         )
-        print(f"[Launch] Starting L4D2 directly: {exe_path}")
-        return {"status": "ok", "message": "游戏已直接启动（可能无法连接 VAC 服务器）", "method": "direct"}
+        print(f"[Launch] Starting L4D2 directly: {exe_path} {' '.join(extra_args)}")
+        return {
+            "status": "ok",
+            "message": "游戏已直接启动（可能无法连接 VAC 服务器）",
+            "method": "direct",
+            "insecure": bool(extra_args),
+        }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"启动游戏失败: {str(e)}")
