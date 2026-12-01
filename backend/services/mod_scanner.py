@@ -2324,6 +2324,115 @@ class ModScanner:
             'remaining': remaining,
         }
 
+    def get_addonlist_order(self) -> dict:
+        """读取 addonlist.txt 的**条目行顺序**（= 加载顺序，后加载覆盖先加载）。
+
+        返回有序的条目 key 列表（保留文件里的原始写法），供前端「加载顺序」面板展示。
+        头部 / 花括号 / 无法解析的行不算条目。解析不到的文本原样跳过，不影响返回。
+        """
+        entries: list[str] = []
+        for line in self._read_addonlist_text().splitlines():
+            s = line.strip()
+            if not s or s in ('{', '}') or s.startswith('"AddonList"'):
+                continue
+            m = re.match(r'^"([^"]+)"\s+"(\d+)"', s)
+            if m:
+                entries.append(_decode_ansi_key(m.group(1)))
+        return {'order': entries, 'total': len(entries)}
+
+    def reorder_addonlist(self, ordered_keys: list[str]) -> dict:
+        """把 addonlist.txt 的条目按 `ordered_keys` 重排（加载顺序由行序决定）。
+
+        - `ordered_keys` 是**完整的有序目标**（含所有应保留的条目，按想要的顺序）；
+        - 只在「文件名」层面匹配：同名 vpk（根目录 vs workshop）按 list_key 精确区分，
+          匹配不到的行原样保留（可能是游戏新写进 / 我们没枚举到的），不丢任何条目；
+        - 写前自动历史快照 + 原子写 + 记录指纹，与其它写盘路径同一套安全逻辑。
+        """
+        addonlist_path = self._get_addonlist_path()
+        if not addonlist_path:
+            raise ValueError('还没有配置 addons 目录，找不到 addonlist.txt')
+        if not addonlist_path.exists():
+            raise FileNotFoundError('addonlist.txt 不存在')
+        old_text = self._read_addonlist_text()
+        if not old_text:
+            raise ValueError('addonlist.txt 读不出内容（可能被游戏占用），为避免覆盖本次未改动')
+
+        # 目标顺序：normalize key -> 原始 key（ordered_keys 用 normalize 别名也能命中）
+        target_index = {_normalize_mod_key(k): i for i, k in enumerate(ordered_keys)}
+
+        parsed: list[tuple[int, str, str, str]] = []   # (order_idx, raw_key, normalized, enabled)
+        rest: list[str] = []                       # 头部 / 花括号 / 无法匹配的条目行
+        header: list[str] = []
+
+        for line in old_text.splitlines():
+            s = line.strip()
+            if not s or s in ('{', '}'):
+                rest.append(line)
+                continue
+            if s.startswith('"AddonList"'):
+                header.append(line)
+                continue
+            m = re.match(r'^"([^"]+)"\s+"(\d+)"', s)
+            if not m:
+                rest.append(line)
+                continue
+            raw_key = m.group(1)
+            norm = _normalize_mod_key(_decode_ansi_key(raw_key))
+            idx = target_index.get(norm)
+            if idx is None:
+                rest.append(line)      # 目标里没有这条：原样保留在最后
+            else:
+                parsed.append((idx, raw_key, norm, m.group(2)))
+
+        # 目标里有、但文件里没匹配到的：不新增（addonlist 只重排已有条目，新增走别处）
+        parsed.sort(key=lambda t: (t[0], t[1]))
+
+        had_bom = False
+        try:
+            had_bom = addonlist_path.read_bytes()[:3] == b'\xef\xbb\xbf'
+        except Exception:
+            had_bom = False
+
+        # 重建文件：header → '{' → 按顺序的条目 → 无法匹配的行/其余 → '}'
+        ansi_encoding = _detect_ansi_encoding(old_text)
+        ordered_lines = [
+            '\t"' + _encode_key_for(ansi_encoding, raw) + '"\t\t"' + enabled + '"'
+            for _idx, raw, _norm, enabled in parsed
+        ]
+
+        out_lines: list[str] = []
+        for line in header:
+            out_lines.append(line)
+        # 先把非花括号的 rest 行（无匹配条目）放在条目之后、'}' 之前
+        unparsed = [ln for ln in rest if ln.strip() not in ('', '}')]
+
+        out_lines.append('{')
+        out_lines.extend(ordered_lines)
+        out_lines.extend(unparsed)
+        out_lines.append('}')
+
+        data = ('\n'.join(out_lines) + '\n').encode('utf-8', errors='surrogateescape')
+        if had_bom:
+            data = b'\xef\xbb\xbf' + data
+
+        self._snapshot_current_addonlist(addonlist_path)
+        tmp_path = addonlist_path.with_suffix('.tmp')
+        tmp_path.write_bytes(data)
+        tmp_path.replace(addonlist_path)
+
+        fingerprint = hashlib.md5(data).hexdigest()
+        self._last_addonlist_fingerprint = fingerprint
+        self._last_addonlist_error = None
+        try:
+            set_addonlist_state(fingerprint, str(addonlist_path))
+        except Exception as e:
+            print(f'[AddonList] 重排后记录指纹失败：{e}')
+        try:
+            invalidate_scan_cache()
+        except Exception:
+            pass
+        return {'status': 'ok', 'ordered': len(ordered_lines), 'total': len(parsed) + len(unparsed)}
+
     # ===== mod 启用状态偏好：软件里的设置是权威来源 =====
 
     def _mod_enabled_prefs(self) -> dict[str, bool]:

@@ -565,6 +565,11 @@ interface AppState {
   applyModPrefsToGame: () => Promise<void>;
   exportPackAsZip: (packId: string) => Promise<boolean>;
   fetchPacks: () => Promise<void>;
+  // ===== v1.4.0「加载顺序」=====
+  /** 读取 addonlist 条目顺序（= 加载顺序） */
+  fetchAddonlistOrder: () => Promise<string[]>;
+  /** 按给定顺序重排 addonlist 条目，返回是否成功 */
+  reorderAddonlist: (order: string[]) => Promise<boolean>;
   renameModDisplayName: (modName: string, newDisplayName: string) => void;
   getModDisplayName: (modName: string) => string | null;
   setModCategory: (modName: string, category: string | null) => Promise<void>;
@@ -2956,7 +2961,6 @@ export const useStore = create<AppState>((set, get) => ({
       // 抛给调用方显示提示（以前是静默 return，用户点了导出没有任何反应）
       throw new Error('整合包中没有 Mod');
     }
-
     // 走主进程：弹「另存为」→ 流式接收 → 边收边写盘 → 实时上报进度。
     // 旧实现是渲染层 res.blob() 把整个 ZIP 吃进内存再触发浏览器下载：
     // 几 GB 的整合包会长时间无任何反馈（用户以为卡死），内存也扛不住。
@@ -3000,6 +3004,36 @@ export const useStore = create<AppState>((set, get) => ({
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
     return true;
+  },
+
+  // ===== v1.4.0「加载顺序」=====
+  fetchAddonlistOrder: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/mods/addonlist-order`);
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data.order) ? (data.order as string[]) : [];
+    } catch {
+      return [];
+    }
+  },
+  reorderAddonlist: async (order: string[]) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/mods/addonlist-order`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ order }),
+      });
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        showToast(data?.detail || '重排失败', 'error');
+        return false;
+      }
+      return true;
+    } catch {
+      showToast('无法连接到后端服务', 'error');
+      return false;
+    }
   },
 
   // ── 创意工坊更新 ──────────────────────────────────────────────

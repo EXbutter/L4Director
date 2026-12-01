@@ -340,6 +340,33 @@ def addonlist_clean_orphans():
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@router.get("/api/mods/addonlist-order")
+def addonlist_order():
+    """读取 addonlist.txt 的条目行顺序（= 加载顺序，后加载覆盖先加载）。只读。"""
+    if not app_state.scanner.get_addons_path():
+        raise HTTPException(status_code=400, detail="请先配置 Addons 目录")
+    try:
+        return app_state.scanner.get_addonlist_order()
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.post("/api/mods/addonlist-order")
+def addonlist_reorder(data: dict):
+    """按给定顺序重排 addonlist.txt 条目（加载顺序）。写前自动历史快照。"""
+    if not app_state.scanner.get_addons_path():
+        raise HTTPException(status_code=400, detail="请先配置 Addons 目录")
+    ordered = data.get("order")
+    if not isinstance(ordered, list):
+        raise HTTPException(status_code=400, detail="order 必须是字符串数组")
+    try:
+        return app_state.scanner.reorder_addonlist([str(k) for k in ordered])
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @router.post("/api/mods/{mod_name}/toggle")
 def toggle_mod(mod_name: str, path: Optional[str] = None):
     """切换 Mod 启用/禁用状态。

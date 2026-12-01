@@ -494,6 +494,7 @@ export function MyModsPage() {
     deleteMods, deleteConfirmMod, setDeleteConfirmMod, confirmDeleteMod, renameModDisplayName,
     getModDisplayName, setModTags, customTags, createCustomTag, deleteCustomTag,
     workshopUpdates, checkWorkshopUpdates, cancelWorkshopCheck, applyWorkshopUpdates,
+    fetchAddonlistOrder, reorderAddonlist,
   } = useStore(useShallow((s) => ({
     mods: s.mods, packs: s.packs, fetchMods: s.fetchMods, refreshAll: s.refreshAll,
     loading: s.loading, scanning: s.scanning, scanProgress: s.scanProgress, toggleMod: s.toggleMod,
@@ -505,6 +506,7 @@ export function MyModsPage() {
     createCustomTag: s.createCustomTag, deleteCustomTag: s.deleteCustomTag,
     workshopUpdates: s.workshopUpdates, checkWorkshopUpdates: s.checkWorkshopUpdates,
     cancelWorkshopCheck: s.cancelWorkshopCheck, applyWorkshopUpdates: s.applyWorkshopUpdates,
+    fetchAddonlistOrder: s.fetchAddonlistOrder, reorderAddonlist: s.reorderAddonlist,
   })));
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState('name-asc');
@@ -548,6 +550,11 @@ export function MyModsPage() {
   const [fillingAddonlist, setFillingAddonlist] = useState(false);
   /** 「同步 Steam 订阅」正在拉订阅列表（首次要几秒） */
   const [syncingSubs, setSyncingSubs] = useState(false);
+  /** 加载顺序面板：开关 / 当前顺序 / 拖拽目标 */
+  const [orderOpen, setOrderOpen] = useState(false);
+  const [orderList, setOrderList] = useState<string[]>([]);
+  const [orderLoading, setOrderLoading] = useState(false);
+  const [orderSaving, setOrderSaving] = useState(false);
   // 右键菜单里「+ 新建标签」的输入框内容（null = 输入框没展开）。
   // 和筛选栏那个分开存：两处可能同时开着，共用一个状态会互相串内容。
   const [newTagDraft, setNewTagDraft] = useState<string | null>(null);
@@ -1315,6 +1322,42 @@ export function MyModsPage() {
     }
   }, [refreshAll]);
 
+  /** 打开加载顺序面板：拉当前顺序 */
+  const openOrderPanel = useCallback(async () => {
+    setOrderOpen((v) => !v);
+    if (!orderOpen) {
+      setOrderLoading(true);
+      const list = await fetchAddonlistOrder();
+      setOrderList(list);
+      setOrderLoading(false);
+    }
+  }, [orderOpen, fetchAddonlistOrder]);
+
+  /** 上移 / 下移一个条目 */
+  const moveOrder = useCallback((index: number, delta: number) => {
+    setOrderList((prev) => {
+      const next = [...prev];
+      const j = index + delta;
+      if (j < 0 || j >= next.length) return prev;
+      [next[index], next[j]] = [next[j], next[index]];
+      return next;
+    });
+  }, []);
+
+  /** 保存顺序到 addonlist.txt */
+  const saveOrder = useCallback(async () => {
+    setOrderSaving(true);
+    try {
+      const ok = await reorderAddonlist(orderList);
+      if (ok) {
+        showToast('已更新加载顺序（写前已自动备份，可在设置里回滚）', 'success');
+        refreshAll();
+      }
+    } finally {
+      setOrderSaving(false);
+    }
+  }, [orderList, reorderAddonlist, refreshAll]);
+
   /** 筛选行里新建标签：只是丰富标签池，不关联具体 Mod */
   const handleCreateTagFromFilter = useCallback(async () => {
     const created = await handleCreateCustomTag(newTagDraft || '');
@@ -1474,6 +1517,20 @@ export function MyModsPage() {
                 <path d="M12 12v7M9 16l3 3 3-3" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
               {syncingSubs ? '同步中…' : '同步 Steam 订阅'}
+            </button>
+            <button
+              className="filter-panel__check"
+              onClick={() => void openOrderPanel()}
+              title={
+                'L4D2 的 Mod 加载顺序 = addonlist.txt 里的条目先后（后加载的覆盖先加载的）。\n'
+                + '在这里上下调整本地与工坊 Mod 的相对顺序，保存即写回 addonlist.txt。'
+              }
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="12" height="12" aria-hidden="true">
+                <path d="M4 6h11M4 12h7M4 18h4" strokeLinecap="round" />
+                <path d="M18 8l2-2 2 2M20 6v12" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              加载顺序
             </button>
             <button
               className="filter-panel__mix"
@@ -1766,6 +1823,69 @@ export function MyModsPage() {
           </div>
         </div>
       </div>
+
+      {/* ── 加载顺序面板 ──
+           L4D2 的加载顺序 = addonlist.txt 条目行序（后加载覆盖先加载）。
+           上下移动条目调整顺序，保存即写回；写前自动历史快照，可回滚。 */}
+      {orderOpen && (
+        <div className="order-panel">
+          <div className="order-panel__head">
+            <span className="order-panel__title">
+              加载顺序
+              <em>后加载的 Mod 会覆盖先加载的同名资源</em>
+            </span>
+            <button className="order-panel__close" onClick={() => setOrderOpen(false)} title="关闭">
+              关闭
+            </button>
+          </div>
+          {orderLoading ? (
+            <div className="order-panel__empty">读取中…</div>
+          ) : orderList.length === 0 ? (
+            <div className="order-panel__empty">
+              addonlist.txt 里还没有条目，先「补全 Addonlist」或启用几个 Mod。
+            </div>
+          ) : (
+            <>
+              <ul className="order-panel__list">
+                {orderList.map((key, i) => (
+                  <li key={key} className="order-panel__item">
+                    <span className="order-panel__idx">{i + 1}</span>
+                    <code className="order-panel__key" title={key}>{key}</code>
+                    <span className="order-panel__actions">
+                      <button
+                        className="order-panel__move"
+                        disabled={i === 0}
+                        onClick={() => moveOrder(i, -1)}
+                        title="上移（优先级提高，后加载的会覆盖先加载）"
+                      >
+                        ↑
+                      </button>
+                      <button
+                        className="order-panel__move"
+                        disabled={i === orderList.length - 1}
+                        onClick={() => moveOrder(i, 1)}
+                        title="下移（优先级降低）"
+                      >
+                        ↓
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <div className="order-panel__foot">
+                <button
+                  className="tool-btn tool-btn--primary"
+                  onClick={() => void saveOrder()}
+                  disabled={orderSaving}
+                >
+                  {orderSaving ? '保存中…' : '保存顺序'}
+                </button>
+                <span className="order-panel__hint">写前自动备份 addonlist，可在「设置 → Addonlist 备份」回滚。</span>
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {scanning && scanProgress && scanProgress.total ? (
         <div className="my-mods-scanning-bar">
