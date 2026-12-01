@@ -64,6 +64,8 @@ export interface ModData {
   unreadable?: boolean;
   /** 解析失败的具体原因（后端给出，例如 'JSONDecodeError: ...'），展示在卡片与底部提示里 */
   unreadable_reason?: string | null;
+  /** VPK 容器版本：1 正常；2 表示新版 VPKDir 打包，L4D2 引擎不支持（会报 Unknown version 2） */
+  vpk_version?: number;
   /** 同一个 Mod 装在另一处的副本（工坊订阅 + 手动拖进 addons 的同一个包） */
   duplicates?: DuplicateRef[];
   /** content = 两份内容完全一致；version = 标题相同、内容不同（多半是两个版本） */

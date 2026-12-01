@@ -93,14 +93,19 @@ export function UnreadableNotice({ mods }: { mods: ModData[] }) {
     }
   };
 
+  const v2Count = mods.filter((m) => m.vpk_version === 2).length;
+  const otherCount = mods.length - v2Count;
+
   return (
     <section className="unreadable-notice" role="alert">
       <div className="unreadable-notice__head">
         <span className="unreadable-notice__icon" aria-hidden="true">!</span>
         <span className="unreadable-notice__title">
-          {mods.length === 1
-            ? '1 个 VPK 解析失败，已从列表隐藏'
-            : `${mods.length} 个 VPK 解析失败，已从列表隐藏`}
+          {v2Count > 0 && otherCount === 0
+            ? `${v2Count} 个 VPK 版本过新（v2），L4D2 无法加载`
+            : mods.length === 1
+              ? '1 个 VPK 解析失败，已从列表隐藏'
+              : `${mods.length} 个 VPK 解析失败，已从列表隐藏`}
         </span>
         <button
           className="unreadable-notice__close"
@@ -124,7 +129,9 @@ export function UnreadableNotice({ mods }: { mods: ModData[] }) {
                 </span>
                 <span className="unreadable-notice__size">{formatBytes(mod.size_bytes)}</span>
                 <span className="unreadable-notice__reason">
-                  解析失败，错误原因：{mod.unreadable_reason || '未知错误'}
+                  {mod.vpk_version === 2
+                    ? 'VPK 版本 v2：新版打包器产物，L4D2 引擎不支持，启动会报 "Unknown version 2"'
+                    : `解析失败，错误原因：${mod.unreadable_reason || '未知错误'}`}
                 </span>
                 <button
                   className="unreadable-notice__btn"

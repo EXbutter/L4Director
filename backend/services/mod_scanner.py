@@ -93,6 +93,9 @@ class ModInfo:
     # 解析失败的具体原因。条目本身仍然留在列表里（带 unreadable=True），
     # 用户能看到"这个包有问题"，而不是"我明明装了却不见了"。
     unreadable_reason: Optional[str] = None
+    # VPK 容器版本：1 = L4D2 支持；2 = 新版 VPKDir 打包，L4D2 引擎会报
+    # "Unknown version 2"，必须标记出来提示用户，而不是当成正常 Mod 加载。
+    vpk_version: int = 1
     # ── 重复安装（同一个 Mod 装了两份）────────────────────────────────
     # 典型来源：Steam 创意工坊订阅了一份，又把同一个 vpk 手动拖进了 addons 根目录。
     # 冲突引擎对「内容完全一致」的两份会判成无冲突（逐字节相同不算资源争夺），
@@ -3581,7 +3584,23 @@ class ModScanner:
                     tags.append(f'ID: {workshop_id}')
             else:
                 tags = ['外部 Mod']
-            
+
+            # ── VPK 容器版本检测 ──
+            # L4D2 引擎只支持 VPK 版本 1；新版 VPKDir 打包器会产出版本 2，
+            # 游戏启动时直接弹 "Unknown version 2"（引擎报错）。这里只读 header
+            # 判版本，v2 立即标记为 unreadable，避免界面把它当正常 Mod、也避免
+            # 冲突/标签/封面等后续解析浪费时间。
+            try:
+                vpk_ver = open_vpk(file_path.resolve(), read_header_only=True).version
+            except Exception:
+                vpk_ver = 1
+            if vpk_ver != 1:
+                return self._unreadable_mod(
+                    file_path, addonlist, is_workshop, workshop_id,
+                    RuntimeError(f'VPK 版本 {vpk_ver}，L4D2 引擎不支持（会报 "Unknown version {vpk_ver}"）'),
+                    vpk_version=vpk_ver,
+                )
+
             # Get cached metadata (fast on subsequent runs)
             # This also warms the manifest cache for conflict detection
             metadata = _get_metadata(file_path)
@@ -3655,6 +3674,7 @@ class ModScanner:
                 missing_addoninfo=missing_addoninfo,
                 unreadable=bool(metadata.get('unreadable')),
                 unreadable_reason=metadata.get('unreadable_reason'),
+                vpk_version=1,
             )
         except Exception as e:
             print(f"[VPK] Error {file_path.name}: {e}")
@@ -3666,6 +3686,7 @@ class ModScanner:
     def _unreadable_mod(
         self, file_path: Path, addonlist: dict[str, bool],
         is_workshop: bool, workshop_id: Optional[str], exc: Exception,
+        vpk_version: int = 1,
     ) -> ModInfo:
         """为解析失败的 VPK 产出一条最小可用的 ModInfo（只依赖 stat，不再碰包内容）。"""
         stat = None
@@ -3696,6 +3717,7 @@ class ModScanner:
             tags=['创意工坊 Mod'] if is_workshop else ['外部 Mod'],
             unreadable=True,
             unreadable_reason=f'{type(exc).__name__}: {exc}',
+            vpk_version=vpk_version,
         )
 
     def add_addoninfo(self, mod_name: str, path_hint: Optional[str] = None) -> dict:
