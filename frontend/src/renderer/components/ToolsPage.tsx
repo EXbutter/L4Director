@@ -62,6 +62,8 @@ function EightPlayersCard() {
   const busy = !!info?.busy;
   const installed = !!info?.installed;
   const configured = !!info?.cfg_configured;
+  const smInstalled = !!info?.sourcemod_installed;
+  const smVersion = info?.sourcemod_version;
   const phase = info?.phase || 'idle';
   const hasGame = !!info?.vpk_path;
   const progress = info && info.percent >= 0 ? Math.min(100, info.percent) : null;
@@ -73,12 +75,12 @@ function EightPlayersCard() {
       tone: 'warning',
       description: (
         <>
-          会下载创意工坊 <strong>Eight-person mod</strong>（ID {info?.workshop_id || '2539311505'}）到
-          <code>{info?.vpk_path || 'addons'}</code>，并向 <code>autoexec.cfg</code> 写入
-          <code> sv_allow_lobby_connect_only 0</code> 等 8 人配置。
+          会完成三步：① 下载创意工坊 <strong>Eight-person mod</strong>（ID {info?.workshop_id || '2539311505'}）；
+          ② 从 GitHub 下载并安装 <strong>SourceMod 最新稳定版</strong>（含 MetaMod）；
+          ③ 向 <code>autoexec.cfg</code> 写入 <code>sv_allow_lobby_connect_only 0</code> 等 8 人配置。
         </>
       ),
-      note: '仅装本 Mod 无法 8 人联机，还需自行安装 SourceMod 相关插件（工坊作者已说明）。写前会备份原文件，卸载可还原。',
+      note: 'SourceMod 默认取 GitHub Releases 最新稳定版，自动解压到 left4dead2/。写前会备份原文件，卸载可还原。',
       confirmText: '开始安装',
     });
     if (!ok) return;
@@ -91,7 +93,7 @@ function EightPlayersCard() {
     const ok = await confirmDialog({
       title: '卸载 8 人插件',
       tone: 'warning',
-      description: '将移除 8 人 Mod VPK，并从 autoexec.cfg 删除本工具写入的配置区块（备份可还原）。',
+      description: '将移除 8 人 Mod VPK、SourceMod 与相关配置，并从 autoexec.cfg 删除本工具写入的区块（备份可还原）。',
       confirmText: '卸载',
     });
     if (!ok) return;
@@ -106,7 +108,7 @@ function EightPlayersCard() {
           <span className="tool-card__glyph">8</span>
           <div>
             <h3>8 人插件</h3>
-            <p>下载 8 人房间 Mod 并写入联机配置（sv_allow_lobby_connect_only 0）</p>
+            <p>8 人房间 Mod + SourceMod + 联机配置，一键装齐</p>
           </div>
         </div>
         <span className={`tool-card__state${installed ? ' is-on' : ''}`}>
@@ -120,9 +122,14 @@ function EightPlayersCard() {
             找不到 addons 目录，请先在「设置」里配置 Addons 目录。
           </div>
         ) : (
-          <div className="tool-card__path" title={info?.vpk_path || ''}>
-            {info?.vpk_path}
-          </div>
+          <>
+            <div className="tool-card__path" title={info?.vpk_path || ''}>
+              {info?.vpk_path}
+            </div>
+            <div className="tool-card__path" title={info?.sourcemod_dir || ''}>
+              SourceMod：{smInstalled ? (smVersion ? `已安装 ${smVersion}` : '已安装') : '未安装'}
+            </div>
+          </>
         )}
 
         {busy && (
@@ -172,7 +179,7 @@ function EightPlayersCard() {
           </button>
         )}
         <span className="tool-card__footnote">
-          仅装 Mod 不能 8 人联机，还需 SourceMod 插件；本工具负责 Mod + 配置，均可回退。
+          8 人 Mod + SourceMod 最新稳定版 + 联机配置，全程备份可回退。
         </span>
       </div>
     </div>

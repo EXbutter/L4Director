@@ -647,9 +647,12 @@ export interface EightPlayersInfo {
   workshop_id: string;
   vpk_path: string | null;
   cfg_path: string | null;
+  sourcemod_dir: string | null;
   game_dir: string | null;
   installed: boolean;
   cfg_configured: boolean;
+  sourcemod_installed: boolean;
+  sourcemod_version: string | null;
   busy: boolean;
   phase: string;
   percent: number;

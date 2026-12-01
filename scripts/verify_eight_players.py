@@ -86,6 +86,32 @@ vpk.write_bytes(b'FAKE_VPK')
 ep._backup_file(vpk)
 check_true('VPK 备份存在', (ADDONS / '2539311505.vpk.l4d2bak').exists())
 
+# ── 5. SourceMod 解压安装（离线，用假 zip 模拟官方包结构）──────────────────
+# 官方 windows zip 根目录就是 addons/ 和 cfg/
+import zipfile
+sm_zip = ROOT / 'sourcemod-fake.zip'
+with zipfile.ZipFile(sm_zip, 'w') as zf:
+    zf.writestr('addons/sourcemod/bin/sourcemod_mm.dll', b'SM_CORE')
+    zf.writestr('addons/metamod/metaplugins/sourcemod_mm.dll', b'MM_CORE')
+    zf.writestr('addons/metamod.vdf', b'Plugin file "addons/sourcemod/bin/sourcemod_mm"')
+    zf.writestr('cfg/sourcemod/sourcemod.cfg', b'// sm config')
+
+ep._install_sourcemod(sm_zip, '1.12.0')
+check_true('SourceMod 核心已解压', (L4D2 / 'addons' / 'sourcemod' / 'bin' / 'sourcemod_mm.dll').exists())
+check_true('MetaMod 已解压', (L4D2 / 'addons' / 'metamod' / 'metaplugins' / 'sourcemod_mm.dll').exists())
+check_true('metamod.vdf 已写入', (L4D2 / 'addons' / 'metamod.vdf').exists())
+check_true('sourcemod.cfg 已写入', (L4D2 / 'cfg' / 'sourcemod' / 'sourcemod.cfg').exists())
+
+# 解压后版本记录在 state
+check('SourceMod 版本已记录', ep.status()['sourcemod_version'], '1.12.0')
+
+# ── 6. 卸载 SourceMod ────────────────────────────────────────────────────
+ep._uninstall_sourcemod()
+check_true('卸载后 sourcemod 目录消失', not (L4D2 / 'addons' / 'sourcemod').exists())
+check_true('卸载后 metamod 目录消失', not (L4D2 / 'addons' / 'metamod').exists())
+check_true('卸载后 metamod.vdf 消失', not (L4D2 / 'addons' / 'metamod.vdf').exists())
+check('卸载后版本清空', ep.status()['sourcemod_version'], None)
+
 # ── 汇总 ─────────────────────────────────────────────────────────────────
 passed = sum(1 for ok, _ in results if ok)
 total = len(results)

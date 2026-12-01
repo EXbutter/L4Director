@@ -22,10 +22,14 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import threading
 import time
+import urllib.parse
+import urllib.request
+import zipfile
 from pathlib import Path
 from typing import Optional
 
@@ -52,6 +56,9 @@ _END_MARK = "// ==== L4Director 8人插件配置结束 ===="
 _CONNECT_TIMEOUT = 12.0
 _READ_TIMEOUT = 30.0
 _MAX_DOWNLOAD_BYTES = 500 * 1024 * 1024
+# SourceMod：GitHub Releases API，默认取最新稳定版
+SOURCEMOD_API = "https://api.github.com/repos/alliedmodders/sourcemod/releases/latest"
+SOURCEMOD_VERSION_KEY = "sourcemod_version"
 
 
 class _State:
@@ -59,6 +66,8 @@ class _State:
         self.lock = threading.Lock()
         self.installed = False       # VPK 是否已装
         self.cfg_configured = False  # autoexec.cfg 是否已写入我们的配置
+        self.sourcemod_installed = False
+        self.sourcemod_version: Optional[str] = None
         self.busy = False
         self.error: Optional[str] = None
         self.phase = "idle"          # idle / fetch / download / install / config / done / error
@@ -72,6 +81,8 @@ class _State:
             return {
                 "installed": self.installed,
                 "cfg_configured": self.cfg_configured,
+                "sourcemod_installed": self.sourcemod_installed,
+                "sourcemod_version": self.sourcemod_version,
                 "busy": self.busy,
                 "phase": self.phase,
                 "percent": self.percent,
@@ -157,6 +168,30 @@ def autoexec_path() -> Optional[Path]:
     return g / "left4dead2" / "cfg" / "autoexec.cfg"
 
 
+def sourcemod_dir() -> Optional[Path]:
+    """SourceMod 落点：L4D2 的 addons/sourcemod（平台核心）。"""
+    a = addons_dir()
+    if not a:
+        return None
+    return a / "sourcemod"
+
+
+def metamod_dir() -> Optional[Path]:
+    """SourceMod 依赖的 MetaMod:Source（L4D2 需要它才能加载 SM）。"""
+    a = addons_dir()
+    if not a:
+        return None
+    return a / "metamod"
+
+
+def _sourcemod_metamod_vdf() -> Optional[Path]:
+    """SourceMod 需要 metamod 的 addons/metamod.vdf 指向 sourcemod_mm。"""
+    a = addons_dir()
+    if not a:
+        return None
+    return a / "metamod.vdf"
+
+
 def _refresh():
     """重新探测磁盘上的安装/配置状态（用户手动改过也能立刻反映）。"""
     vpk = target_vpk()
@@ -169,6 +204,17 @@ def _refresh():
         except Exception:
             configured = False
     _state.set(cfg_configured=configured)
+
+    sm = sourcemod_dir()
+    sm_installed = bool(sm and (sm / "addons" / "sourcemod" / "bin").exists()
+                        or (sm and (sm / "bin").exists()))
+    _state.set(sourcemod_installed=sm_installed)
+    try:
+        from services.data_store import get_setting
+        v = get_setting(SOURCEMOD_VERSION_KEY, None)
+        _state.set(sourcemod_version=v if isinstance(v, str) else None)
+    except Exception:
+        _state.set(sourcemod_version=None)
 
 
 # ── 下载 ──────────────────────────────────────────────────────────────────
@@ -342,6 +388,146 @@ def _remove_cfg_block(cfg: Path) -> None:
     _state.set(cfg_configured=False)
 
 
+# ── SourceMod 下载 / 解压 / 安装 ─────────────────────────────────────────
+def _fetch_latest_sourcemod() -> dict:
+    """GitHub Releases API 拿最新稳定版。返回 {tag_name, url, version}。"""
+    _state.set(phase="fetch")
+    req = urllib.request.Request(SOURCEMOD_API, headers={
+        "User-Agent": "L4Director/1.0",
+        "Accept": "application/vnd.github+json",
+    })
+    with urllib.request.urlopen(req, timeout=_CONNECT_TIMEOUT) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    tag = data.get("tag_name") or ""
+    if not tag:
+        raise RuntimeError("GitHub 没有返回版本号")
+    # windows zip 资产
+    asset = None
+    for a in data.get("assets", []):
+        name = (a.get("name") or "").lower()
+        if name.endswith("windows.zip"):
+            asset = a
+            break
+    if not asset:
+        raise RuntimeError("发布里没有 windows zip 资产")
+    return {
+        "tag": tag,
+        "version": tag.lstrip("v"),
+        "url": asset.get("browser_download_url"),
+        "size": int(asset.get("size") or 0),
+    }
+
+
+def _download_sourcemod(meta: dict, dest: Path) -> None:
+    _state.set(phase="download")
+    url = meta["url"]
+    size = meta.get("size") or 0
+    _state.set(total=size)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+
+    import ssl as _ssl
+    import socket as _socket
+
+    ctx = _ssl.create_default_context()
+    host = urllib.parse.urlsplit(url).hostname or "github.com"
+    path = urllib.parse.urlsplit(url).path
+    tmp = dest.with_suffix(dest.suffix + ".part")
+
+    # 直接走系统网络（GitHub 走代理通常更快）
+    received = 0
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "L4Director/1.0"}),
+                                timeout=_CONNECT_TIMEOUT) as resp:
+        with open(tmp, "wb") as fh:
+            while True:
+                if _state.cancel.is_set():
+                    raise _Cancelled()
+                chunk = resp.read(1024 * 256)
+                if not chunk:
+                    break
+                fh.write(chunk)
+                received += len(chunk)
+                if received > _MAX_DOWNLOAD_BYTES:
+                    raise RuntimeError("下载体积异常，已中止")
+                _state.set(downloaded=received, percent=(received / size * 100) if size else -1.0)
+    tmp.replace(dest)
+    _state.set(downloaded=received, percent=100.0)
+
+
+def _install_sourcemod(archive: Path, version: str) -> None:
+    """解压 windows zip 到游戏目录。
+
+    SourceMod 官方 zip 的根目录就是 `addons/` 和 `cfg/`（与 L4D2 的 left4dead2
+    同级结构），直接解压到 `left4dead2/` 即可：
+      - addons/sourcemod/...（SM 平台核心）
+      - addons/metamod/...（L4D2 需要的 MetaMod）
+      - addons/metamod.vdf
+      - cfg/sourcemod/...
+    """
+    _state.set(phase="install")
+    left4dead2 = game_dir() / "left4dead2" if game_dir() else None
+    if not left4dead2 or not left4dead2.is_dir():
+        raise RuntimeError("找不到 left4dead2 目录")
+
+    # 解压前备份可能被覆盖的关键文件
+    for rel in ("addons/metamod.vdf",):
+        p = left4dead2 / rel
+        if p.exists():
+            _backup_file(p)
+
+    with zipfile.ZipFile(archive, "r") as zf:
+        for member in zf.namelist():
+            if _state.cancel.is_set():
+                raise _Cancelled()
+            name = member.replace("\\", "/")
+            # 安全：拒绝绝对路径 / .. / 盘符
+            if not name or name.startswith("/") or name.startswith("..") or "/../" in name:
+                raise RuntimeError(f"压缩包含非法路径：{member}")
+            if any(part == ".." for part in name.split("/")):
+                raise RuntimeError(f"压缩包含非法路径：{member}")
+            target = left4dead2 / name
+            info = zf.getinfo(member)
+            if info.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                # 写前备份已存在的同名文件（首次安装通常没有）
+                if target.exists():
+                    _backup_file(target)
+                with zf.open(member) as src, open(target, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+
+    try:
+        from services.data_store import set_setting
+        set_setting(SOURCEMOD_VERSION_KEY, version)
+    except Exception as e:
+        print(f"[8P] 记录 SourceMod 版本失败：{e}")
+    _state.set(sourcemod_installed=True, sourcemod_version=version)
+
+
+def _uninstall_sourcemod() -> None:
+    """卸载 SourceMod：只删我们装进去的核心目录与文件（先备份目录整体不现实，逐文件删）。"""
+    _state.set(phase="uninstall")
+    left4dead2 = game_dir() / "left4dead2" if game_dir() else None
+    if not left4dead2:
+        return
+    for rel in ("addons/sourcemod", "addons/metamod", "addons/metamod.vdf", "cfg/sourcemod"):
+        p = left4dead2 / rel
+        try:
+            if p.is_dir():
+                shutil.rmtree(p)
+            elif p.exists():
+                _backup_file(p)
+                p.unlink()
+        except Exception as e:
+            print(f"[8P] 卸载 {rel} 失败：{e}")
+    _state.set(sourcemod_installed=False, sourcemod_version=None)
+    try:
+        from services.data_store import set_setting
+        set_setting(SOURCEMOD_VERSION_KEY, None)
+    except Exception:
+        pass
+
+
 # ── 安装 / 卸载 ──────────────────────────────────────────────────────────
 def start_install() -> dict:
     with _state.lock:
@@ -356,6 +542,7 @@ def start_install() -> dict:
 
 
 def _install_worker(vpk: Path):
+    import tempfile
     try:
         _state.set(phase="fetch")
         items = fetch_details([WORKSHOP_ID])
@@ -363,10 +550,21 @@ def _install_worker(vpk: Path):
             raise RuntimeError("工坊查询不到该条目，可能已下架")
         item = items[0]
 
-        # 下载 VPK 到 addons
+        # 1) 下载 VPK 到 addons
         _download_vpk(item, vpk)
 
-        # 写入配置
+        # 2) 下载并安装 SourceMod（默认最新稳定版）
+        _state.set(phase="fetch")
+        meta = _fetch_latest_sourcemod()
+        tmpdir = Path(tempfile.mkdtemp(prefix="l4d2-sourcemod-"))
+        try:
+            archive = tmpdir / "sourcemod.zip"
+            _download_sourcemod(meta, archive)
+            _install_sourcemod(archive, meta["version"])
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+        # 3) 写入配置
         cfg = autoexec_path()
         if not cfg:
             raise RuntimeError("找不到游戏 cfg 目录")
@@ -395,6 +593,8 @@ def start_uninstall() -> dict:
             if vpk and vpk.exists():
                 _backup_file(vpk)
                 vpk.unlink()
+            # 移除 SourceMod
+            _uninstall_sourcemod()
             # 移除 autoexec.cfg 里的标记区块
             if cfg:
                 _remove_cfg_block(cfg)
@@ -424,10 +624,12 @@ def tool_info() -> dict:
     _refresh()
     vpk = target_vpk()
     cfg = autoexec_path()
+    sm = sourcemod_dir()
     return {
         "workshop_id": WORKSHOP_ID,
         "vpk_path": str(vpk) if vpk else None,
         "cfg_path": str(cfg) if cfg else None,
+        "sourcemod_dir": str(sm) if sm else None,
         "game_dir": str(game_dir()) if game_dir() else None,
         **status(),
     }
