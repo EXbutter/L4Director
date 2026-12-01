@@ -408,6 +408,10 @@ body.order-dragging {
 /* 跟手浮层：被拖动的行脱离列表，跟着指针移动 */
 .order-drag-ghost {
   position: fixed;
+  // 用 left/top 定位基准，实际位移靠 transform（由 JS 直接写），
+  // 这样每帧只改合成层属性，不触发 layout / paint。
+  left: 0;
+  top: 0;
   z-index: 70;
   display: flex;
   align-items: center;
@@ -418,10 +422,11 @@ body.order-dragging {
   background: var(--bg-card-solid, var(--bg-primary));
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.26);
   pointer-events: none;
-  // 只做极轻微倾斜表达「拎起来了」；不做缩放/透明，避免看起来像虚化
-  transform: rotate(-0.4deg);
   box-sizing: border-box;
   overflow: hidden;
+  // 提到独立合成层：拖拽期间只做 transform，浏览器不需要重绘内容
+  will-change: transform;
+  contain: layout paint;
 
   // 拖出侧边栏：只换边框色提示「松手会回弹」，不改透明度
   &.is-outside {

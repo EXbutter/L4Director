@@ -600,12 +600,14 @@ export function MyModsPage() {
   const [orderSaving, setOrderSaving] = useState(false);
   /** 拖拽排序：正在拖的源索引（列表里该行变为占位空槽） */
   const [dragFrom, setDragFrom] = useState<number | null>(null);
-  /** 跟手浮层的状态：位置 + 尺寸 + 内容 */
+  /** 跟手浮层的静态信息（位置不在这里，直接写 DOM 避免每帧重渲） */
   const [dragGhost, setDragGhost] = useState<{
-    x: number; y: number; w: number; h: number; index: number; key: string;
+    w: number; h: number; index: number; key: string;
   } | null>(null);
   /** 拖出侧边栏（松手会回弹原位） */
   const [dragOutside, setDragOutside] = useState(false);
+  /** dragOutside 的镜像：避免每帧无谓 setState */
+  const dragOutsideRef = useRef(false);
   const orderListRef = useRef<HTMLUListElement | null>(null);
   const orderDrawerRef = useRef<HTMLDivElement | null>(null);
   /** 每个条目的 DOM 节点（FLIP 动画 + 命中检测用） */
@@ -1551,8 +1553,16 @@ export function MyModsPage() {
   /**
    * FLIP 动画：重排前后记录每个条目的位置差，用 transform 反向偏移再过渡回 0，
    * 让「其他行自动补齐」是滑过去而不是瞬间跳过去。
+   *
+   * 性能要点（拖拽时每换位一次都要跑）：
+   *  - **先读后写**：先把所有节点的新位置一次性读完，再统一写 style。
+   *    边读边写会触发 layout thrashing —— 每次读 rect 都强制浏览器重新布局。
+   *  - 不再对每个节点 `void offsetHeight` 强制回流：全部写完后只触发一次。
+   *  - 只处理真正发生位移的节点。
    */
   const animateOrderReflow = useCallback(() => {
+    // ── 阶段一：只读，算出每个节点的位移 ──
+    const moves: { node: HTMLLIElement; delta: number }[] = [];
     orderItemRefs.current.forEach((node) => {
       if (!node || node.dataset.flipTop === undefined) return;
       const prevTop = parseFloat(node.dataset.flipTop);
@@ -1560,15 +1570,24 @@ export function MyModsPage() {
       const delta = prevTop - nextTop;
       // 清掉记录，避免下一次动画用到过期位置
       delete node.dataset.flipTop;
-      if (Math.abs(delta) < 1) return;
-      // 先瞬间位移到旧位置，再过渡回自然位置
+      if (Math.abs(delta) >= 1) moves.push({ node, delta });
+    });
+    if (moves.length === 0) return;
+
+    // ── 阶段二：只写，先瞬移到旧位置 ──
+    for (const { node, delta } of moves) {
       node.style.transition = 'none';
       node.style.transform = `translateY(${delta}px)`;
-      // 强制回流，确保上面的 transform 生效后再清掉
-      void node.offsetHeight;
+    }
+
+    // ── 阶段三：一次强制回流（而不是每个节点一次），让上面的写入落定 ──
+    void orderListRef.current?.offsetHeight;
+
+    // ── 阶段四：只写，过渡回自然位置 ──
+    for (const { node } of moves) {
       node.style.transition = 'transform 180ms var(--ease-soft)';
       node.style.transform = '';
-    });
+    }
   }, []);
 
   /**
@@ -1584,6 +1603,21 @@ export function MyModsPage() {
     animateOrderReflow();
   }, [orderList, animateOrderReflow]);
 
+  /** 拖拽浮层节点：跟手位置直接改 style，不走 React state（每帧 setState 会重渲整页） */
+  const dragGhostRef = useRef<HTMLDivElement | null>(null);
+  /** 浮层位置缓存在 ref 里，只在开始/结束时进 state */
+  const ghostPosRef = useRef({ x: 0, y: 0 });
+
+  /** 直接写浮层 transform（不触发 React 渲染） */
+  const applyGhostTransform = useCallback(() => {
+    const node = dragGhostRef.current;
+    if (!node) return;
+    const { x, y } = ghostPosRef.current;
+    const { dx, dy } = dragGrabRef.current;
+    // 用 translate3d 走合成层，避免每帧触发 layout/paint
+    node.style.transform = `translate3d(${x - dx}px, ${y - dy}px, 0) rotate(-0.4deg)`;
+  }, []);
+
   const handleOrderPointerMove = useCallback((e: PointerEvent) => {
     const st = orderDragRef.current;
     if (!st) return;
@@ -1593,9 +1627,10 @@ export function MyModsPage() {
     // 记下指针位置：自动滚动循环里要用它重新判断换位
     lastPointerYRef.current = e.clientY;
 
-    // 浮层跟手
+    // 浮层跟手：只改 DOM，不进 state
     if (st.started) {
-      setDragGhost((g) => (g ? { ...g, x: e.clientX, y: e.clientY } : g));
+      ghostPosRef.current = { x: e.clientX, y: e.clientY };
+      applyGhostTransform();
     }
 
     // 是否拖出了侧边栏（松手回弹原位）
@@ -1604,7 +1639,11 @@ export function MyModsPage() {
       const dr = drawer.getBoundingClientRect();
       const outside =
         e.clientX < dr.left || e.clientX > dr.right || e.clientY < dr.top || e.clientY > dr.bottom;
-      setDragOutside(outside);
+      // 只在真的变化时才 setState：每帧无脑 setState 会白白重渲整页
+      if (outside !== dragOutsideRef.current) {
+        dragOutsideRef.current = outside;
+        setDragOutside(outside);
+      }
       if (outside) {
         stopAutoScroll();
         return;   // 在侧边栏外不再重排
@@ -1638,16 +1677,37 @@ export function MyModsPage() {
     endOrderDrag();
   }, [dragOutside, endOrderDrag, snapshotOrderTops]);
 
-  // 指针在窗口任意位置移动都要跟：监听挂到 window，松手即结束
+  // 指针在窗口任意位置移动都要跟：监听挂到 window，松手即结束。
+  // 用 rAF 节流：高回报率鼠标（1000Hz）每秒会推 1000 次 pointermove，
+  // 每次都算 rect + 换位会直接把主线程打满 —— 合并成每帧最多处理一次。
   useEffect(() => {
-    const onMove = (e: PointerEvent) => handleOrderPointerMove(e);
+    let raf = 0;
+    let pending: PointerEvent | null = null;
+
+    const flush = () => {
+      raf = 0;
+      const ev = pending;
+      pending = null;
+      if (ev) handleOrderPointerMove(ev);
+    };
+
+    const onMove = (e: PointerEvent) => {
+      pending = e;
+      if (!raf) raf = requestAnimationFrame(flush);
+    };
     const onUp = () => {
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+        pending = null;
+      }
       if (orderDragRef.current) finishOrderDrag();
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
     return () => {
+      if (raf) cancelAnimationFrame(raf);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
@@ -1669,9 +1729,8 @@ export function MyModsPage() {
       dy: rect ? e.clientY - rect.top : 0,
     };
     setDragFrom(index);
+    ghostPosRef.current = { x: e.clientX, y: e.clientY };
     setDragGhost({
-      x: e.clientX,
-      y: e.clientY,
       w: rect?.width || 0,
       h: rect?.height || 0,
       index,
@@ -2314,16 +2373,22 @@ export function MyModsPage() {
           </div>
 
           {/* 跟手浮层：被拖的那一条脱离列表跟着指针走。
-              位置 = 指针坐标 - 抓取偏移，保证「从行内哪里按下就从哪里拎起」，
-              而不是永远把浮层的左上角钉在指针上。 */}
+              位置由 applyGhostTransform() 直接写 transform（走合成层），
+              不通过 state —— 每帧 setState 会让这个 3000 行组件整页重渲，是掉帧主因。 */}
           {dragGhost && (
             <div
+              ref={(node) => {
+                dragGhostRef.current = node;
+                if (node) {
+                  const { x, y } = ghostPosRef.current;
+                  const { dx, dy } = dragGrabRef.current;
+                  node.style.transform = `translate3d(${x - dx}px, ${y - dy}px, 0) rotate(-0.4deg)`;
+                }
+              }}
               className={`order-drag-ghost${dragOutside ? ' is-outside' : ''}`}
               style={{
                 width: dragGhost.w ? `${dragGhost.w}px` : undefined,
                 height: dragGhost.h ? `${dragGhost.h}px` : undefined,
-                left: dragGhost.x - dragGrabRef.current.dx,
-                top: dragGhost.y - dragGrabRef.current.dy,
               }}
             >
               <OrderGhostContent
