@@ -44,12 +44,13 @@ from services import github_tools
 
 WORKSHOP_ID = "2539311505"
 # 我们负责写入 autoexec.cfg 的配置命令（8 人房间 + 允许大厅外连入）。
-# l4dtoolz 提供 sv_setmax（最大客户端数）、sv_force_unreserved（禁止大厅匹配，
-# 自动把 sv_allow_lobby_connect_only 置 0）、sv_maxplayers（最大玩家数）。
+#
+# 注意 sv_setmax 的**下限是 18**（它是「最大客户端数 MaxClients」，不是玩家人数），
+# 写 8 会被引擎钳回 18 并报范围错误。真正的玩人数上限是 sv_maxplayers，
+# 它才是我们该设成 8 的那个。MaxClients 保持 18 就够（8 人房间绰绰有余）。
 CFG_LINES = [
     "sv_allow_lobby_connect_only 0",
     "sv_force_unreserved 1",
-    "sv_setmax 8",
     "sv_maxplayers 8",
     "sv_visiblemaxplayers 8",
     "sv_consistency 0",
@@ -655,36 +656,49 @@ def _install_sourcemod(archive: Path, version: str) -> None:
     except Exception as e:
         print(f"[8P] 记录 SourceMod 版本失败：{e}")
 
-    # 兜底：确保「让 MetaMod 加载 SourceMod」的入口 vdf 一定存在。
-    # SourceMod 官方 zip 里有 addons/metamod/sourcemod.vdf，但若这层目录被
-    # 其它步骤动过（比如重装 MetaMod 会重建 addons/metamod），这个文件就可能丢失，
-    # 结果就是 metamod 加载成功、sourcemod 却不在 plugin_print 里。这里强制补写。
-    _ensure_sourcemod_loader_vdf()
+    # 兜底：确保 MetaMod 真的会去加载 SourceMod。
+    # 实测：只放 addons/metamod/sourcemod.vdf 时，MetaMod 加载了但 SourceMod 没被拉起
+    # （plugin_print 里只有 Metamod 和 L4DToolZ，没有 SourceMod，且没有 sourcemod 日志）。
+    # 改用 metaplugins.ini 显式登记最可靠。
+    _ensure_sourcemod_loader()
 
     _state.set(sourcemod_installed=True, sourcemod_version=version)
 
 
-def _ensure_sourcemod_loader_vdf() -> None:
-    """确保 addons/metamod/sourcemod.vdf 存在且指向 sourcemod_mm。"""
+def _ensure_sourcemod_loader() -> None:
+    """让 MetaMod 加载 SourceMod：写 metaplugins.ini 显式登记。
+
+    MetaMod 支持两种加载方式：插件自带的 .vdf，或 metaplugins.ini 里列一行。
+    实测在 L4D2 上 .vdf 那条路没生效，metaplugins.ini 稳定。
+    同时把遗留的 sourcemod.vdf 改名禁用，避免重复加载。
+    """
     a = addons_dir()
     if not a:
         return
-    vdf = a / "metamod" / "sourcemod.vdf"
+    mm = a / "metamod"
     try:
-        if vdf.exists() and vdf.stat().st_size > 0:
-            return
-        vdf.parent.mkdir(parents=True, exist_ok=True)
-        content = (
-            '"Metamod Plugin"\n'
-            "{\n"
-            '\t"alias"\t\t"sourcemod"\n'
-            '\t"file"\t\t"addons/sourcemod/bin/sourcemod_mm"\n'
-            "}\n"
+        mm.mkdir(parents=True, exist_ok=True)
+        ini = mm / "metaplugins.ini"
+        header = (
+            "; Managed by L4Director - lists the plugins MetaMod should load.\n"
+            "; One plugin path per line (no .dll suffix needed).\n"
+            "\n"
         )
-        vdf.write_text(content, encoding="ascii")
-        print(f"[8P] 补写 sourcemod 加载入口：{vdf}")
+        ini.write_text(
+            header + "addons/sourcemod/bin/sourcemod_mm\n",
+            encoding="ascii",
+        )
+        print(f"[8P] 写入 metaplugins.ini（加载 SourceMod）")
+
+        # 避免 vdf 与 ini 重复登记同一插件
+        vdf = mm / "sourcemod.vdf"
+        if vdf.exists():
+            try:
+                vdf.replace(mm / "sourcemod.vdf.disabled")
+            except Exception:
+                pass
     except Exception as e:
-        print(f"[8P] 补写 sourcemod.vdf 失败：{e}")
+        print(f"[8P] 写 metaplugins.ini 失败：{e}")
 
 
 def _uninstall_sourcemod() -> None:
