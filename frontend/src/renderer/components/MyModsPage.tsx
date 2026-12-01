@@ -614,6 +614,8 @@ export function MyModsPage() {
   const orderItemRefs = useRef<Map<string, HTMLLIElement>>(new Map());
   /** 下一次 orderList 更新后是否要跑 FLIP 动画 */
   const flipPendingRef = useRef(false);
+  /** 最近一次指针 Y：自动滚动时指针不动，但行会移过来，需要用它重新判断换位 */
+  const lastPointerYRef = useRef(0);
   /** 拖拽开始时按下点相对行左上角的偏移（浮层保持这个偏移才不会跳位） */
   const dragGrabRef = useRef({ dx: 0, dy: 0 });
   /** 拖拽开始时的原始顺序（拖出回弹用） */
@@ -1448,9 +1450,58 @@ export function MyModsPage() {
     }
   }, []);
 
+  /** 记录重排前的位置（FLIP 的 First） */
+  const snapshotOrderTops = useCallback(() => {
+    orderItemRefs.current.forEach((node) => {
+      if (node) node.dataset.flipTop = String(node.getBoundingClientRect().top);
+    });
+  }, []);
+
+  /**
+   * 根据当前指针 Y 判断是否需要与相邻行换位（单步 + 死区）。
+   *
+   * 为什么是单步：一次跳过多个行会让 FLIP 的位移距离过长、视觉上很乱；
+   * 为什么要有死区：指针停在两行中线附近时，换位会让行位置变化、指针又落回
+   * 另一行，来回交换就是用户看到的「抽搐」。必须明确越过邻居中线一个死区才换。
+   *
+   * 返回是否发生了换位。
+   */
+  const trySwapByPointer = useCallback((pointerY: number): boolean => {
+    const st = orderDragRef.current;
+    const el = orderListRef.current;
+    if (!st || !el) return false;
+
+    const DEAD_ZONE = 10;   // px
+    const from = st.from;
+    const children = Array.from(el.children) as HTMLElement[];
+    let target = from;
+
+    const nextNode = children[from + 1];
+    if (nextNode) {
+      const r = nextNode.getBoundingClientRect();
+      if (pointerY > r.top + r.height / 2 + DEAD_ZONE) target = from + 1;
+    }
+    if (target === from) {
+      const prevNode = children[from - 1];
+      if (prevNode) {
+        const r = prevNode.getBoundingClientRect();
+        if (pointerY < r.top + r.height / 2 - DEAD_ZONE) target = from - 1;
+      }
+    }
+    if (target === from) return false;
+
+    snapshotOrderTops();
+    moveOrderTo(from, target);
+    st.from = target;
+    setDragFrom(target);
+    flipPendingRef.current = true;
+    return true;
+  }, [moveOrderTo, snapshotOrderTops]);
+
   /**
    * 靠近列表上下边界时自动滚动。
    * 每帧按距离边界的远近决定速度（越靠边越快），到顶/到底自然停住。
+   * 滚动期间指针不动但行会移过来，所以每帧也要重新判断换位。
    */
   const startAutoScroll = useCallback((dir: number) => {
     if (autoScrollRef.current) return;
@@ -1461,6 +1512,8 @@ export function MyModsPage() {
         return;
       }
       el.scrollTop += dir * 9;
+      // 滚动后行位置变了：用上一帧记录的指针 Y 重新判断（死区仍然生效，不会抽搐）
+      trySwapByPointer(lastPointerYRef.current);
       const atTop = el.scrollTop <= 0;
       const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
       if ((dir < 0 && atTop) || (dir > 0 && atBottom)) {
@@ -1472,7 +1525,7 @@ export function MyModsPage() {
       s.raf = requestAnimationFrame(step);
     };
     autoScrollRef.current = { raf: requestAnimationFrame(step), dir };
-  }, []);
+  }, [trySwapByPointer]);
 
   /** 拖拽经过：实时重排 —— 拖到哪一行就直接换位，其他行立刻让开 */
   const handleOrderDragOver = useCallback((e: React.DragEvent) => {
@@ -1494,18 +1547,6 @@ export function MyModsPage() {
     setDragOutside(false);
     document.body.classList.remove('order-dragging');
   }, [stopAutoScroll]);
-
-  /** 根据指针 Y 算出应该落在第几项（用 DOM 顺序，实时重排后依然准确） */
-  const resolveOrderIndexAt = useCallback((y: number): number => {
-    const el = orderListRef.current;
-    if (!el) return 0;
-    const children = Array.from(el.children) as HTMLElement[];
-    for (let i = 0; i < children.length; i += 1) {
-      const r = children[i].getBoundingClientRect();
-      if (y < r.top + r.height / 2) return i;
-    }
-    return Math.max(0, children.length - 1);
-  }, []);
 
   /**
    * FLIP 动画：重排前后记录每个条目的位置差，用 transform 反向偏移再过渡回 0，
@@ -1530,13 +1571,6 @@ export function MyModsPage() {
     });
   }, []);
 
-  /** 记录重排前的位置（FLIP 的 First） */
-  const snapshotOrderTops = useCallback(() => {
-    orderItemRefs.current.forEach((node) => {
-      if (node) node.dataset.flipTop = String(node.getBoundingClientRect().top);
-    });
-  }, []);
-
   /**
    * 重排后跑 FLIP。
    *
@@ -1555,6 +1589,9 @@ export function MyModsPage() {
     if (!st) return;
     const el = orderListRef.current;
     if (!el) return;
+
+    // 记下指针位置：自动滚动循环里要用它重新判断换位
+    lastPointerYRef.current = e.clientY;
 
     // 浮层跟手
     if (st.started) {
@@ -1587,16 +1624,8 @@ export function MyModsPage() {
       stopAutoScroll();
     }
 
-    const over = resolveOrderIndexAt(e.clientY);
-    if (over !== st.from) {
-      snapshotOrderTops();
-      moveOrderTo(st.from, over);
-      st.from = over;
-      setDragFrom(over);
-      // 标记「下次 DOM 更新后要跑 FLIP」，由 useLayoutEffect 在绘制前收尾
-      flipPendingRef.current = true;
-    }
-  }, [moveOrderTo, resolveOrderIndexAt, startAutoScroll, stopAutoScroll, snapshotOrderTops]);
+    trySwapByPointer(e.clientY);
+  }, [trySwapByPointer, startAutoScroll, stopAutoScroll]);
 
   const finishOrderDrag = useCallback(() => {
     const st = orderDragRef.current;
