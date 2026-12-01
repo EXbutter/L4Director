@@ -60,25 +60,42 @@ check('定位 autoexec.cfg', ep.autoexec_path(), CFG / 'autoexec.cfg')
 
 # ── 1. 写配置（合并，不覆盖用户内容）──────────────────────────────────────
 ep._write_cfg_block(CFG / 'autoexec.cfg')
-cfg_text = (CFG / 'autoexec.cfg').read_text(encoding='utf-8')
+cfg_text = ep._read_cfg(CFG / 'autoexec.cfg')
 check_true('配置里包含标记起始', ep._BEGIN_MARK in cfg_text)
 check_true('配置里包含 sv_allow_lobby_connect_only 0', 'sv_allow_lobby_connect_only 0' in cfg_text)
 check_true('配置里包含 sv_maxplayers 8', 'sv_maxplayers 8' in cfg_text)
+check_true('配置里包含 sv_force_unreserved 1', 'sv_force_unreserved 1' in cfg_text)
 check_true('用户原有配置被保留', 'echo "my own config"' in cfg_text)
 check_true('生成了备份文件', (CFG / 'autoexec.cfg.l4d2bak').exists())
+# 标记必须是纯 ASCII：UTF-8 中文注释会被 L4D2 引擎当命令执行（Unknown command "===="）
+check_true('标记是纯 ASCII（无中文）', ep._BEGIN_MARK.isascii() and ep._END_MARK.isascii())
+raw_bytes = (CFG / 'autoexec.cfg').read_bytes()
+check_true('写出的 cfg 是纯 ASCII 字节', all(b < 0x80 for b in raw_bytes))
+
+# ── 1b. 历史中文标记会被清理（旧版本写进去的，会一直报 Unknown command）────
+# 旧版本用 UTF-8 写入，这里直接造一份带 UTF-8 中文标记的 cfg 来模拟。
+legacy = CFG / 'autoexec.cfg'
+legacy_bytes = ('echo "keep me"\n' + ep._LEGACY_MARKS[0] + '\nsv_maxplayers 8\n'
+                + ep._LEGACY_MARKS[1] + '\n').encode('utf-8')
+legacy.write_bytes(legacy_bytes)
+ep._write_cfg_block(legacy)
+txt = ep._read_cfg(legacy)
+check_true('旧中文标记已被清掉', ep._LEGACY_MARKS[0] not in txt and ep._LEGACY_MARKS[1] not in txt)
+check_true('用户内容在清理后仍在', 'echo "keep me"' in txt)
+check_true('清理后写出的是纯 ASCII', all(b < 0x80 for b in legacy.read_bytes()))
 
 # ── 2. 卸载：只删标记区块，保留用户配置 ────────────────────────────────────
 ep._remove_cfg_block(CFG / 'autoexec.cfg')
-cfg_text2 = (CFG / 'autoexec.cfg').read_text(encoding='utf-8')
+cfg_text2 = ep._read_cfg(CFG / 'autoexec.cfg')
 check_true('卸载后无标记起始', ep._BEGIN_MARK not in cfg_text2)
 check_true('卸载后无 8 人配置', 'sv_maxplayers 8' not in cfg_text2)
-check_true('卸载后用户配置仍在', 'echo "my own config"' in cfg_text2)
+check_true('卸载后用户配置仍在', 'echo "keep me"' in cfg_text2)
 
 # ── 3. 全新文件（无 autoexec.cfg）时也能写入 ───────────────────────────────
 (CFG / 'autoexec.cfg').unlink()
 ep._write_cfg_block(CFG / 'autoexec.cfg')
 check_true('全新写入成功', (CFG / 'autoexec.cfg').exists())
-check_true('全新写入含配置', 'sv_allow_lobby_connect_only 0' in (CFG / 'autoexec.cfg').read_text(encoding='utf-8'))
+check_true('全新写入含配置', 'sv_allow_lobby_connect_only 0' in ep._read_cfg(CFG / 'autoexec.cfg'))
 
 # ── 4. VPK 备份（卸载时会先备份再删）──────────────────────────────────────
 vpk = ADDONS / '2539311505.vpk'
@@ -123,8 +140,10 @@ def _fake_mm_download(url, dest):
     buf = _io.BytesIO()
     with _zipfile.ZipFile(buf, 'w') as zf:
         zf.writestr('addons/metamod/bin/server.dll', b'MM_SERVER')
+        zf.writestr('addons/metamod/bin/win64/server.dll', b'MM_SERVER64')
         zf.writestr('addons/metamod/metaplugins.ini', b'// metaplugins\n')
         zf.writestr('addons/metamod.vdf', b'"Plugin"\n{\n\t"file"\t"addons/metamod/bin/server"\n}\n')
+        zf.writestr('addons/metamod_x64.vdf', b'"Plugin"\n{\n\t"file"\t"addons/metamod/bin/win64/server"\n}\n')
     dest.write_bytes(buf.getvalue())
 
 ep._download_url_to = _fake_mm_download
@@ -135,6 +154,9 @@ ep._install_metamod()
 check_true('MetaMod server.dll 已装', (L4D2 / 'addons' / 'metamod' / 'bin' / 'server.dll').exists())
 check_true('MetaMod metamod.vdf 已装（关键加载入口）', (L4D2 / 'addons' / 'metamod.vdf').exists())
 check('MetaMod 版本已记录', ep.status()['metamod_version'], '1.12.0.1231')
+# L4D2 是 32 位：x64 入口必须被跳过，否则引擎会去找不存在的 win64\server.dll
+check_true('metamod_x64.vdf 未被安装（32 位游戏）', not (L4D2 / 'addons' / 'metamod_x64.vdf').exists())
+check_true('win64 目录未被安装（32 位游戏）', not (L4D2 / 'addons' / 'metamod' / 'bin' / 'win64').exists())
 
 # 卸载 SourceMod 不应删掉 MetaMod
 ep._uninstall_sourcemod()

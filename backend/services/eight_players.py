@@ -55,8 +55,12 @@ CFG_LINES = [
     "sv_consistency 0",
     "sv_cheats 0",
 ]
-_BEGIN_MARK = "// ==== L4Director 8人插件配置（请勿手动修改本区块） ===="
-_END_MARK = "// ==== L4Director 8人插件配置结束 ===="
+# 标记区块必须用**纯 ASCII** 注释。
+# L4D2 引擎读 autoexec.cfg 时按单字节解析，UTF-8 中文注释会被拆成乱码并当作
+# 命令执行 —— 日志里那两条 `Unknown command "===="` 就是这么来的
+# （中文被吞掉后只剩 `// ==== ` 之后的 `====`）。注释一律用英文。
+_BEGIN_MARK = "// ==== L4Director 8-player config (auto-generated, do not edit) ===="
+_END_MARK = "// ==== L4Director 8-player config end ===="
 
 _CONNECT_TIMEOUT = 12.0
 _READ_TIMEOUT = 30.0
@@ -239,7 +243,7 @@ def _refresh():
     configured = False
     if cfg and cfg.exists():
         try:
-            configured = _BEGIN_MARK in cfg.read_text(encoding="utf-8", errors="ignore")
+            configured = _BEGIN_MARK in _read_cfg(cfg)
         except Exception:
             configured = False
     _state.set(cfg_configured=configured)
@@ -395,6 +399,66 @@ def _backup_file(path: Path) -> Path:
     return b
 
 
+# autoexec.cfg 用单字节编码读写。
+# L4D2 引擎按字节读 cfg，UTF-8 的多字节中文会被拆成乱码当命令执行
+# （日志里的 `Unknown command "===="` 就是中文注释被吞掉后剩下的尾巴）。
+# 用 cp1252 + surrogateescape 能原样保留用户已有的任意字节，不破坏他们的文件。
+_CFG_ENC = "cp1252"
+_CFG_ERR = "surrogateescape"
+
+# 历史版本写进去的中文标记（需要一并清理掉，否则会一直报 Unknown command）
+_LEGACY_MARKS = (
+    "// ==== L4Director 8人插件配置（请勿手动修改本区块） ====",
+    "// ==== L4Director 8人插件配置结束 ====",
+)
+
+
+def _read_cfg(cfg: Path) -> str:
+    """按单字节读 cfg：保留用户原有内容的所有字节。"""
+    return cfg.read_bytes().decode(_CFG_ENC, errors=_CFG_ERR)
+
+
+def _write_cfg(cfg: Path, text: str) -> None:
+    """原子写回 cfg（单字节编码，不含 UTF-8 多字节字符）。"""
+    tmp = cfg.with_suffix(".tmp")
+    tmp.write_bytes(text.encode(_CFG_ENC, errors=_CFG_ERR))
+    tmp.replace(cfg)
+
+
+def _strip_block(text: str) -> str:
+    """删掉我们负责的标记区块（含历史 UTF-8 中文标记）。
+
+    历史版本用 UTF-8 写入中文标记；现在按单字节（cp1252/surrogateescape）读回来时，
+    那些中文会变成一串「高字节」字符，与正常中文常量对不上。所以这里同时匹配：
+      - 新的纯 ASCII 标记；
+      - 旧中文标记的原文；
+      - 旧中文标记按当前编码解码后的乱码形态。
+    """
+    def _variants(mark: str) -> set[str]:
+        out = {mark}
+        try:
+            out.add(mark.encode("utf-8").decode(_CFG_ENC, errors=_CFG_ERR))
+        except Exception:
+            pass
+        return out
+
+    marks_begin = _variants(_BEGIN_MARK) | _variants(_LEGACY_MARKS[0])
+    marks_end = _variants(_END_MARK) | _variants(_LEGACY_MARKS[1])
+    out_lines: list[str] = []
+    skip = False
+    for ln in text.splitlines():
+        s = ln.strip()
+        if s in marks_begin:
+            skip = True
+            continue
+        if s in marks_end:
+            skip = False
+            continue
+        if not skip:
+            out_lines.append(ln)
+    return "\n".join(out_lines)
+
+
 def _write_cfg_block(cfg: Path) -> None:
     _state.set(phase="config")
     cfg.parent.mkdir(parents=True, exist_ok=True)
@@ -402,31 +466,14 @@ def _write_cfg_block(cfg: Path) -> None:
     block = [_BEGIN_MARK] + CFG_LINES + [_END_MARK]
 
     if cfg.exists():
-        # 已有文件：备份 → 只替换/追加我们的标记区块
+        # 已有文件：备份 → 去掉旧区块（含历史中文标记）→ 追加新区块
         _backup_file(cfg)
-        text = cfg.read_text(encoding="utf-8", errors="ignore")
-        lines = text.splitlines()
-        # 去掉旧的标记区块
-        out: list[str] = []
-        skip = False
-        for ln in lines:
-            if ln.strip() == _BEGIN_MARK:
-                skip = True
-                continue
-            if ln.strip() == _END_MARK:
-                skip = False
-                continue
-            if not skip:
-                out.append(ln)
-        out.extend(block)
-        data = "\n".join(out) + "\n"
+        kept = _strip_block(_read_cfg(cfg))
+        data = (kept.rstrip("\r\n") + "\n\n" if kept.strip() else "") + "\n".join(block) + "\n"
     else:
-        # 全新文件（游戏会读 cfg/autoexec.cfg）
         data = "\n".join(block) + "\n"
 
-    tmp = cfg.with_suffix(".tmp")
-    tmp.write_text(data, encoding="utf-8")
-    tmp.replace(cfg)
+    _write_cfg(cfg, data)
     _state.set(cfg_configured=True)
 
 
@@ -435,23 +482,9 @@ def _remove_cfg_block(cfg: Path) -> None:
         return
     _state.set(phase="unconfig")
     _backup_file(cfg)
-    text = cfg.read_text(encoding="utf-8", errors="ignore")
-    lines = text.splitlines()
-    out: list[str] = []
-    skip = False
-    for ln in lines:
-        if ln.strip() == _BEGIN_MARK:
-            skip = True
-            continue
-        if ln.strip() == _END_MARK:
-            skip = False
-            continue
-        if not skip:
-            out.append(ln)
-    data = "\n".join(out) + "\n"
-    tmp = cfg.with_suffix(".tmp")
-    tmp.write_text(data, encoding="utf-8")
-    tmp.replace(cfg)
+    kept = _strip_block(_read_cfg(cfg))
+    data = kept.rstrip("\r\n") + "\n" if kept.strip() else ""
+    _write_cfg(cfg, data)
     _state.set(cfg_configured=False)
 
 
@@ -668,9 +701,18 @@ def _install_metamod() -> None:
     """下载 MetaMod:Source 并解压到 left4dead2/。
 
     zip 根目录就是 `addons/`，含：
-      - addons/metamod/bin/server.dll（引擎本体）
+      - addons/metamod/bin/server.dll（32 位引擎本体）
+      - addons/metamod/bin/win64/server.dll（64 位，L4D2 用不到）
       - addons/metamod/metaplugins.ini
-      - addons/metamod.vdf（**关键加载入口**，缺了引擎就不加载 MM）
+      - addons/metamod.vdf（**32 位加载入口**，L4D2 必须用它）
+      - addons/metamod_x64.vdf（64 位入口）
+
+    L4D2 是 32 位游戏（left4dead2.exe = x86，且没有 bin/win64 目录）。
+    如果同时存在 `metamod_x64.vdf`，引擎会去读它、再找
+    `addons/metamod/bin/win64/server.dll`，找不到就报
+    「Can't find addons\\metamod\\bin\\win64\\server.dll」并彻底放弃加载 MetaMod
+    —— 这正是日志里那条错误的来源。所以这里**跳过 x64 的 vdf**，
+    只保留 32 位入口。
     """
     _state.set(phase="install")
     left4dead2 = game_dir() / "left4dead2" if game_dir() else None
@@ -680,6 +722,7 @@ def _install_metamod() -> None:
     meta = _fetch_metamod_version()
     import tempfile
     tmpdir = Path(tempfile.mkdtemp(prefix="l4d2-metamod-"))
+    written = 0
     try:
         archive = tmpdir / "metamod.zip"
         _download_url_to(meta["url"], archive)
@@ -692,6 +735,10 @@ def _install_metamod() -> None:
                     continue
                 if any(part == ".." for part in name.split("/")):
                     continue
+                # 32 位游戏：跳过 64 位入口与 win64 目录，避免引擎去找不存在的 win64\server.dll
+                low = name.lower()
+                if low.endswith("metamod_x64.vdf") or "/win64/" in f"/{low}":
+                    continue
                 target = left4dead2 / name
                 info = zf.getinfo(member)
                 if info.is_dir():
@@ -702,8 +749,28 @@ def _install_metamod() -> None:
                         _backup_file(target)
                     with zf.open(member) as src, open(target, "wb") as dst:
                         shutil.copyfileobj(src, dst)
+                    written += 1
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
+
+    # 之前装过的残留 x64 入口会让引擎一直去读 win64 —— 一并清掉
+    stale = left4dead2 / "addons" / "metamod_x64.vdf"
+    try:
+        if stale.exists():
+            stale.unlink()
+    except Exception as e:
+        print(f"[8P] 清理 metamod_x64.vdf 失败：{e}")
+
+    # 必须确认关键文件真的落地了，否则「装完还是没生效」
+    vdf = left4dead2 / "addons" / "metamod.vdf"
+    server = left4dead2 / "addons" / "metamod" / "bin" / "server.dll"
+    if not vdf.exists() or not server.exists():
+        raise RuntimeError(
+            "MetaMod 安装不完整：缺少 "
+            + ("addons/metamod.vdf " if not vdf.exists() else "")
+            + ("addons/metamod/bin/server.dll " if not server.exists() else "")
+            + "（游戏是否正在运行占用了文件？）"
+        )
 
     try:
         from services.data_store import set_setting
@@ -887,6 +954,16 @@ def start_install() -> dict:
     vpk = target_vpk()
     if not vpk:
         return {"ok": False, "error": "找不到 addons 目录，请先配置 Addons 目录"}
+    # 游戏运行中时 addons/metamod/bin/*.dll 被进程占用，写入会失败
+    # （表现为日志里 "Can't find addons\metamod\bin\win64\server.dll"）。
+    # 这里提前拦住，给出明确原因，而不是装到一半失败。
+    try:
+        from services.game_process import detect_game_process
+        running, _pid = detect_game_process()
+        if running:
+            return {"ok": False, "error": "游戏正在运行，请先完全退出 L4D2 再安装（插件 DLL 会被游戏占用导致写入失败）"}
+    except Exception:
+        pass
     _state.begin()
     threading.Thread(target=_install_worker, args=(vpk,), daemon=True, name="8p-install").start()
     return {"ok": True}
