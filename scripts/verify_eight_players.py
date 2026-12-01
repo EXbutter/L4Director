@@ -148,12 +148,12 @@ def _fake_mm_download(url, dest):
 
 ep._download_url_to = _fake_mm_download
 # 跳过真实下载（1.11 固定地址）
-ep._fetch_metamod_version = lambda: {'tag': '1.11.0.1145', 'version': '1.11.0.1145', 'url': 'fake', 'size': 0}
+ep._fetch_metamod_version = lambda: {'tag': '1.12.0.1231', 'version': '1.12.0.1231', 'url': 'fake', 'size': 0}
 
 ep._install_metamod()
 check_true('MetaMod server.dll 已装', (L4D2 / 'addons' / 'metamod' / 'bin' / 'server.dll').exists())
 check_true('MetaMod metamod.vdf 已装（关键加载入口）', (L4D2 / 'addons' / 'metamod.vdf').exists())
-check('MetaMod 版本已记录', ep.status()['metamod_version'], '1.11.0.1145')
+check('MetaMod 版本已记录', ep.status()['metamod_version'], '1.12.0.1231')
 # L4D2 是 32 位：x64 入口必须被跳过，否则引擎会去找不存在的 win64\server.dll
 check_true('metamod_x64.vdf 未被安装（32 位游戏）', not (L4D2 / 'addons' / 'metamod_x64.vdf').exists())
 check_true('win64 目录未被安装（32 位游戏）', not (L4D2 / 'addons' / 'metamod' / 'bin' / 'win64').exists())

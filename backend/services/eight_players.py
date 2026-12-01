@@ -71,23 +71,16 @@ SOURCEMOD_VERSION_KEY = "sourcemod_version"
 # MetaMod:Source —— **必须单独安装**。
 # SourceMod 官方 zip 只含 `addons/sourcemod/` 与 `addons/metamod/sourcemod.vdf`，
 # **不含** MetaMod 引擎本体（`addons/metamod/bin/server.dll`）和加载入口
-# `addons/metamod.vdf`。少了这两样，引擎根本不会加载 MetaMod/SourceMod，
-# 游戏里 `plugin_print` 就是空的。
+# `addons/metamod.vdf`。少了这两样，引擎根本不会加载 MetaMod/SourceMod。
 #
-# 版本选择（踩过的坑）：
-#   MetaMod 1.12 分支全部是 2026 年构建，签名对不上 2025 年的 L4D2，
-#   加载时报 `No valid signature found for ...metamod\bin\server.dll`，
-#   MetaMod 直接不加载 → SourceMod/l4dtoolz 全部失效。
-#   1.11 分支（2021 年构建）签名稳定，兼容老版本 L4D2，所以**优先用 1.11**。
+# 版本选择（两次实测的教训）：
+#   - 1.11 分支是 2021 年构建，签名对不上 2025 年的 L4D2，报
+#     `No valid signature found` → 太老，淘汰。
+#   - 1.12 分支是最新维护线（2026 年构建），对应当前 L4D2 版本，采用。
+#   - 关键：L4D2 是 32 位游戏，安装时**必须跳过 x64 的 metamod_x64.vdf 和
+#     bin/win64/**，否则引擎会去找不存在的 win64\server.dll 而放弃加载。
 METAMOD_REPO = "alliedmodders/metamod-source"
 METAMOD_VERSION_KEY = "metamod_version"
-# 1.11 分支的构建不在 GitHub release 里，走 AlliedModders 的旧 drop 域名。
-METAMOD_111_BUILD = "1145"
-METAMOD_111_URL = (
-    f"https://mms.alliedmods.net/mmsdrop/1.11/"
-    f"mmsource-1.11.0-git{METAMOD_111_BUILD}-windows.zip"
-)
-METAMOD_111_VERSION = f"1.11.0.{METAMOD_111_BUILD}"
 # l4dtoolz：解锁最大玩家数/大厅限制的 SourceMod 扩展（作者 lakwsh）
 L4DTOOLZ_REPO = "lakwsh/l4dtoolz"
 L4DTOOLZ_VERSION = "2.5.1"
@@ -695,18 +688,20 @@ def _uninstall_sourcemod() -> None:
 
 # ── MetaMod:Source：SourceMod 的加载器，必须单独安装 ─────────────────────
 def _fetch_metamod_version() -> dict:
-    """优先返回 MetaMod 1.11（签名兼容老版 L4D2）。
+    """取 MetaMod 1.12 分支最新版（当前 L4D2 版本对应这条维护线）。
 
-    1.12 分支全是 2026 年构建，在 2025 年的 L4D2 上会报
-    `No valid signature found`，所以这里**固定用 1.11** 的 drop 地址，
-    不去 GitHub 找最新版。
+    1.11（2021）签名太老会对不上新版 L4D2，所以只认 1.12。
     """
-    return {
-        "tag": METAMOD_111_VERSION,
-        "version": METAMOD_111_VERSION,
-        "url": METAMOD_111_URL,
-        "size": 0,
-    }
+    releases = github_tools.list_releases(METAMOD_REPO, max_items=30)
+    pick = next((r for r in releases if r["version"].startswith("1.12")), None)
+    if not pick and releases:
+        pick = releases[0]
+    if not pick:
+        raise RuntimeError("查不到 MetaMod 的可用版本（GitHub 访问失败？）")
+    asset = next((a for a in pick["assets"] if a["name"].lower().endswith("windows.zip")), None)
+    if not asset:
+        raise RuntimeError("MetaMod 发布里没有 windows.zip 资产")
+    return {"tag": pick["tag"], "version": pick["version"], "url": asset["url"], "size": asset["size"]}
 
 
 def _install_metamod() -> None:
