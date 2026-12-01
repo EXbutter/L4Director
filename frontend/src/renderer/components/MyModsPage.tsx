@@ -1824,55 +1824,63 @@ export function MyModsPage() {
         </div>
       </div>
 
-      {/* ── 加载顺序面板 ──
+      {/* ── 加载顺序：右侧抽屉 ──
            L4D2 的加载顺序 = addonlist.txt 条目行序（后加载覆盖先加载）。
            上下移动条目调整顺序，保存即写回；写前自动历史快照，可回滚。 */}
       {orderOpen && (
-        <div className="order-panel">
-          <div className="order-panel__head">
-            <span className="order-panel__title">
-              加载顺序
-              <em>后加载的 Mod 会覆盖先加载的同名资源</em>
-            </span>
-            <button className="order-panel__close" onClick={() => setOrderOpen(false)} title="关闭">
-              关闭
-            </button>
-          </div>
-          {orderLoading ? (
-            <div className="order-panel__empty">读取中…</div>
-          ) : orderList.length === 0 ? (
-            <div className="order-panel__empty">
-              addonlist.txt 里还没有条目，先「补全 Addonlist」或启用几个 Mod。
+        <div className="order-drawer-mask" onClick={() => setOrderOpen(false)}>
+          <div className="order-drawer" onClick={(e) => e.stopPropagation()}>
+            <div className="order-drawer__head">
+              <div className="order-drawer__title">
+                <h3>加载顺序</h3>
+                <p>后加载的 Mod 会覆盖先加载的同名资源</p>
+              </div>
+              <button className="order-drawer__close" onClick={() => setOrderOpen(false)} aria-label="关闭">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16">
+                  <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
+                </svg>
+              </button>
             </div>
-          ) : (
-            <>
-              <ul className="order-panel__list">
-                {orderList.map((key, i) => (
-                  <li key={key} className="order-panel__item">
-                    <span className="order-panel__idx">{i + 1}</span>
-                    <code className="order-panel__key" title={key}>{key}</code>
-                    <span className="order-panel__actions">
-                      <button
-                        className="order-panel__move"
-                        disabled={i === 0}
-                        onClick={() => moveOrder(i, -1)}
-                        title="上移（优先级提高，后加载的会覆盖先加载）"
-                      >
-                        ↑
-                      </button>
-                      <button
-                        className="order-panel__move"
-                        disabled={i === orderList.length - 1}
-                        onClick={() => moveOrder(i, 1)}
-                        title="下移（优先级降低）"
-                      >
-                        ↓
-                      </button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <div className="order-panel__foot">
+
+            <div className="order-drawer__body">
+              {orderLoading ? (
+                <div className="order-drawer__empty">读取中…</div>
+              ) : orderList.length === 0 ? (
+                <div className="order-drawer__empty">
+                  addonlist.txt 里还没有条目，先「补全 Addonlist」或启用几个 Mod。
+                </div>
+              ) : (
+                <ul className="order-drawer__list">
+                  {orderList.map((key, i) => (
+                    <li key={key} className="order-drawer__item">
+                      <span className="order-drawer__idx">{i + 1}</span>
+                      <code className="order-drawer__key" title={key}>{key}</code>
+                      <span className="order-drawer__actions">
+                        <button
+                          className="order-drawer__move"
+                          disabled={i === 0}
+                          onClick={() => moveOrder(i, -1)}
+                          title="上移（优先级提高，后加载的会覆盖先加载）"
+                        >
+                          ↑
+                        </button>
+                        <button
+                          className="order-drawer__move"
+                          disabled={i === orderList.length - 1}
+                          onClick={() => moveOrder(i, 1)}
+                          title="下移（优先级降低）"
+                        >
+                          ↓
+                        </button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {orderList.length > 0 && (
+              <div className="order-drawer__foot">
                 <button
                   className="tool-btn tool-btn--primary"
                   onClick={() => void saveOrder()}
@@ -1880,10 +1888,10 @@ export function MyModsPage() {
                 >
                   {orderSaving ? '保存中…' : '保存顺序'}
                 </button>
-                <span className="order-panel__hint">写前自动备份 addonlist，可在「设置 → Addonlist 备份」回滚。</span>
+                <span className="order-drawer__hint">写前自动备份 addonlist，可在「设置 → Addonlist 备份」回滚。</span>
               </div>
-            </>
-          )}
+            )}
+          </div>
         </div>
       )}
 
