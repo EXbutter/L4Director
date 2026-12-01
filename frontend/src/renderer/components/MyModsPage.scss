@@ -191,29 +191,20 @@
       border-color: color-mix(in srgb, var(--accent) 36%, var(--border-color));
     }
 
-    // 拖拽中：源项半透明 + 缩一点，给「拿起来了」的手感
+    // 拖拽中的行：不虚化，改为「浮起来」——高亮描边 + 轻微抬起阴影，
+    // 位置在拖动过程中已实时变化，其他行会自然让位
     &.is-dragging {
-      opacity: 0.45;
-      transform: scale(0.99);
-      cursor: grabbing;
-    }
-
-    // 拖拽悬停的目标位：高亮描边 + 上方一条插入指示线
-    &.is-drop-target {
       border-color: var(--accent);
-      background: color-mix(in srgb, var(--accent) 8%, var(--bg-primary));
-
-      &::before {
-        content: '';
-        position: absolute;
-        left: 8px;
-        right: 8px;
-        top: -4px;
-        height: 2px;
-        border-radius: 2px;
-        background: var(--accent);
-      }
+      background: color-mix(in srgb, var(--accent) 10%, var(--bg-primary));
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+      cursor: grabbing;
+      z-index: 1;
     }
+  }
+
+  // 拖拽期间：整页禁用文本选中，避免拖动时把文字划蓝
+  body.order-dragging & {
+    user-select: none;
   }
 
   // 拖拽把手：⋮⋮ 只在悬停时变亮

@@ -557,14 +557,11 @@ export function MyModsPage() {
   const [orderList, setOrderList] = useState<{ key: string; enabled: boolean }[]>([]);
   const [orderLoading, setOrderLoading] = useState(false);
   const [orderSaving, setOrderSaving] = useState(false);
-  /** 拖拽排序：正在拖的源索引 / 当前悬停的目标索引 */
+  /** 拖拽排序：正在拖的源索引 */
   const [dragFrom, setDragFrom] = useState<number | null>(null);
-  const [dragOver, setDragOver] = useState<number | null>(null);
   const orderListRef = useRef<HTMLUListElement | null>(null);
   /** 自动滚动：鼠标靠近上下边界时持续滚动的 rAF 句柄与方向 */
   const autoScrollRef = useRef<{ raf: number; dir: number } | null>(null);
-  /** 每个条目的 DOM 节点，用于拖拽时算目标位置 */
-  const orderItemRefs = useRef<Map<number, HTMLLIElement>>(new Map());
   // 右键菜单里「+ 新建标签」的输入框内容（null = 输入框没展开）。
   // 和筛选栏那个分开存：两处可能同时开着，共用一个状态会互相串内容。
   const [newTagDraft, setNewTagDraft] = useState<string | null>(null);
@@ -1419,52 +1416,95 @@ export function MyModsPage() {
     autoScrollRef.current = { raf: requestAnimationFrame(step), dir };
   }, []);
 
-  /** 拖拽经过：根据指针位置算当前悬停的条目索引，并处理边界自动滚动 */
+  /** 拖拽经过：实时重排 —— 拖到哪一行就直接换位，其他行立刻让开 */
   const handleOrderDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     // 阻止冒泡到 window：否则全局「拖入 vpk 导入」会误判成拖文件进来
     e.stopPropagation();
+  }, []);
+
+  /** 指针拖拽：实时重排。不用原生 HTML5 drag —— 它强制带一个无法消除的拖影，
+      且移动源 DOM 后容易中断拖拽。 */
+  const orderDragRef = useRef<{ from: number; pointerId: number } | null>(null);
+
+  const endOrderDrag = useCallback(() => {
+    stopAutoScroll();
+    orderDragRef.current = null;
+    setDragFrom(null);
+    document.body.classList.remove('order-dragging');
+  }, [stopAutoScroll]);
+
+  /** 根据指针 Y 算出应该落在第几项（用 DOM 顺序，实时重排后依然准确） */
+  const resolveOrderIndexAt = useCallback((y: number): number => {
+    const el = orderListRef.current;
+    if (!el) return 0;
+    const children = Array.from(el.children) as HTMLElement[];
+    for (let i = 0; i < children.length; i += 1) {
+      const r = children[i].getBoundingClientRect();
+      if (y < r.top + r.height / 2) return i;
+    }
+    return Math.max(0, children.length - 1);
+  }, []);
+
+  const handleOrderPointerMove = useCallback((e: PointerEvent) => {
+    const st = orderDragRef.current;
+    if (!st) return;
     const el = orderListRef.current;
     if (!el) return;
 
+    // 边界自动滚动
     const rect = el.getBoundingClientRect();
-    const EDGE = 48;      // 距边界多少像素内触发自动滚动
-    const y = e.clientY;
-    if (y < rect.top + EDGE) {
+    const EDGE = 48;
+    if (e.clientY < rect.top + EDGE) {
       stopAutoScroll();
       startAutoScroll(-1);
-    } else if (y > rect.bottom - EDGE) {
+    } else if (e.clientY > rect.bottom - EDGE) {
       stopAutoScroll();
       startAutoScroll(1);
     } else {
       stopAutoScroll();
     }
 
-    // 命中哪一项：取第一个「指针在其下半区之上」的项
-    let over = orderList.length - 1;
-    for (let i = 0; i < orderList.length; i += 1) {
-      const node = orderItemRefs.current.get(i);
-      if (!node) continue;
-      const r = node.getBoundingClientRect();
-      if (y < r.top + r.height / 2) {
-        over = i;
-        break;
-      }
+    const over = resolveOrderIndexAt(e.clientY);
+    if (over !== st.from) {
+      moveOrderTo(st.from, over);
+      st.from = over;
+      setDragFrom(over);
     }
-    setDragOver(over);
-  }, [orderList.length, startAutoScroll, stopAutoScroll]);
+  }, [moveOrderTo, resolveOrderIndexAt, startAutoScroll, stopAutoScroll]);
 
-  /** 拖拽结束：把源项移动到目标位置 */
+  // 指针在窗口任意位置移动都要跟：监听挂到 window，松手即结束
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => handleOrderPointerMove(e);
+    const onUp = () => {
+      if (orderDragRef.current) endOrderDrag();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [handleOrderPointerMove, endOrderDrag]);
+
+  /** 开始拖拽某一行 */
+  const beginOrderDrag = useCallback((index: number, e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    orderDragRef.current = { from: index, pointerId: e.pointerId };
+    setDragFrom(index);
+    // 拖拽期间禁掉文本选中，避免整页被划蓝
+    document.body.classList.add('order-dragging');
+  }, []);
+
+  /** 拖拽结束收尾 */
   const handleOrderDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    stopAutoScroll();
-    if (dragFrom !== null && dragOver !== null) {
-      moveOrderTo(dragFrom, dragOver);
-    }
-    setDragFrom(null);
-    setDragOver(null);
-  }, [dragFrom, dragOver, moveOrderTo, stopAutoScroll]);
+    endOrderDrag();
+  }, [endOrderDrag]);
 
   /** 保存顺序到 addonlist.txt（只提交已启用条目的 key） */
   const saveOrder = useCallback(async () => {
@@ -1999,27 +2039,16 @@ export function MyModsPage() {
                     const cls = [
                       'order-drawer__item',
                       dragFrom === i ? 'is-dragging' : '',
-                      dragOver === i && dragFrom !== null && dragFrom !== i ? 'is-drop-target' : '',
                     ].filter(Boolean).join(' ');
                     return (
                       <li
                         key={key}
                         className={cls}
-                        ref={(el) => {
-                          if (el) orderItemRefs.current.set(i, el);
-                          else orderItemRefs.current.delete(i);
-                        }}
-                        draggable
-                        onDragStart={(e) => {
-                          setDragFrom(i);
-                          // 自定义拖拽影像：默认影像带整行样式，会盖住列表
-                          e.dataTransfer.effectAllowed = 'move';
-                          try { e.dataTransfer.setData('text/plain', String(i)); } catch { /* ignore */ }
-                        }}
-                        onDragEnd={() => {
-                          stopAutoScroll();
-                          setDragFrom(null);
-                          setDragOver(null);
+                        onPointerDown={(e) => {
+                          // 只在把手/空白处按下才拖，避免影响输入框和按钮
+                          const target = e.target as HTMLElement;
+                          if (target.closest('input, button')) return;
+                          beginOrderDrag(i, e);
                         }}
                       >
                         <span className="order-drawer__grip" title="按住拖动排序">⋮⋮</span>
