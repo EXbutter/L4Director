@@ -64,6 +64,13 @@ _MAX_DOWNLOAD_BYTES = 500 * 1024 * 1024
 # SourceMod：GitHub Releases API，默认取最新稳定版
 SOURCEMOD_REPO = "alliedmodders/sourcemod"
 SOURCEMOD_VERSION_KEY = "sourcemod_version"
+# MetaMod:Source —— **必须单独安装**。
+# SourceMod 官方 zip 只含 `addons/sourcemod/` 与 `addons/metamod/sourcemod.vdf`，
+# **不含** MetaMod 引擎本体（`addons/metamod/bin/server.dll`）和加载入口
+# `addons/metamod.vdf`。少了这两样，引擎根本不会加载 MetaMod/SourceMod，
+# 游戏里 `plugin_print` 就是空的 —— 这正是「装了 8 人插件却没用」的根因。
+METAMOD_REPO = "alliedmodders/metamod-source"
+METAMOD_VERSION_KEY = "metamod_version"
 # l4dtoolz：解锁最大玩家数/大厅限制的 SourceMod 扩展（作者 lakwsh）
 L4DTOOLZ_REPO = "lakwsh/l4dtoolz"
 L4DTOOLZ_VERSION = "2.5.1"
@@ -81,6 +88,8 @@ class _State:
         self.cfg_configured = False  # autoexec.cfg 是否已写入我们的配置
         self.sourcemod_installed = False
         self.sourcemod_version: Optional[str] = None
+        self.metamod_installed = False
+        self.metamod_version: Optional[str] = None
         self.l4dtoolz_installed = False
         self.l4dtoolz_version: Optional[str] = None
         self.l4d2_rmc_installed = False
@@ -104,6 +113,8 @@ class _State:
                 "cfg_configured": self.cfg_configured,
                 "sourcemod_installed": self.sourcemod_installed,
                 "sourcemod_version": self.sourcemod_version,
+                "metamod_installed": self.metamod_installed,
+                "metamod_version": self.metamod_version,
                 "l4dtoolz_installed": self.l4dtoolz_installed,
                 "l4dtoolz_version": self.l4dtoolz_version,
                 "l4d2_rmc_installed": self.l4d2_rmc_installed,
@@ -243,6 +254,17 @@ def _refresh():
         _state.set(sourcemod_version=v if isinstance(v, str) else None)
     except Exception:
         _state.set(sourcemod_version=None)
+
+    # MetaMod：引擎本体 server.dll + 加载入口 metamod.vdf 缺一不可
+    a0 = addons_dir()
+    mm_server = a0 / "metamod" / "bin" / "server.dll" if a0 else None
+    mm_vdf = a0 / "metamod.vdf" if a0 else None
+    _state.set(metamod_installed=bool(mm_server and mm_server.exists() and mm_vdf and mm_vdf.exists()))
+    try:
+        from services.data_store import get_setting
+        _state.set(metamod_version=get_setting(METAMOD_VERSION_KEY, None))
+    except Exception:
+        _state.set(metamod_version=None)
 
     # l4dtoolz：扩展 DLL + vdf 是否已装
     a = addons_dir()
@@ -588,12 +610,17 @@ def _install_sourcemod(archive: Path, version: str) -> None:
 
 
 def _uninstall_sourcemod() -> None:
-    """卸载 SourceMod：只删我们装进去的核心目录与文件（先备份目录整体不现实，逐文件删）。"""
+    """卸载 SourceMod：只删 SourceMod 自己的东西。
+
+    **不要**删 `addons/metamod` 和 `addons/metamod.vdf` —— 那是 MetaMod 本体，
+    由 `_uninstall_metamod` 单独负责。这里删掉会把 MetaMod 一起带走，
+    导致「只卸载 SourceMod」时把加载器也弄没了。
+    """
     _state.set(phase="uninstall")
     left4dead2 = game_dir() / "left4dead2" if game_dir() else None
     if not left4dead2:
         return
-    for rel in ("addons/sourcemod", "addons/metamod", "addons/metamod.vdf", "cfg/sourcemod"):
+    for rel in ("addons/sourcemod", "cfg/sourcemod"):
         p = left4dead2 / rel
         try:
             if p.is_dir():
@@ -607,6 +634,103 @@ def _uninstall_sourcemod() -> None:
     try:
         from services.data_store import set_setting
         set_setting(SOURCEMOD_VERSION_KEY, None)
+    except Exception:
+        pass
+
+
+# ── MetaMod:Source：SourceMod 的加载器，必须单独安装 ─────────────────────
+def _fetch_metamod_version() -> dict:
+    """挑一个与 SourceMod 1.12 匹配的 MetaMod 版本（1.12 分支最新）。
+
+    MetaMod 2.0 分支面向更新引擎（CS2 等），L4D2 用 1.12 分支最稳。
+    """
+    releases = github_tools.list_releases(METAMOD_REPO, max_items=20)
+    pick = None
+    for r in releases:
+        if r["version"].startswith("1.12"):
+            pick = r
+            break
+    if not pick and releases:
+        pick = releases[0]
+    if not pick:
+        raise RuntimeError("查不到 MetaMod 的可用版本")
+    asset = None
+    for a in pick["assets"]:
+        if a["name"].lower().endswith("windows.zip"):
+            asset = a
+            break
+    if not asset:
+        raise RuntimeError("MetaMod 发布里没有 windows.zip 资产")
+    return {"tag": pick["tag"], "version": pick["version"], "url": asset["url"], "size": asset["size"]}
+
+
+def _install_metamod() -> None:
+    """下载 MetaMod:Source 并解压到 left4dead2/。
+
+    zip 根目录就是 `addons/`，含：
+      - addons/metamod/bin/server.dll（引擎本体）
+      - addons/metamod/metaplugins.ini
+      - addons/metamod.vdf（**关键加载入口**，缺了引擎就不加载 MM）
+    """
+    _state.set(phase="install")
+    left4dead2 = game_dir() / "left4dead2" if game_dir() else None
+    if not left4dead2 or not left4dead2.is_dir():
+        raise RuntimeError("找不到 left4dead2 目录")
+
+    meta = _fetch_metamod_version()
+    import tempfile
+    tmpdir = Path(tempfile.mkdtemp(prefix="l4d2-metamod-"))
+    try:
+        archive = tmpdir / "metamod.zip"
+        _download_url_to(meta["url"], archive)
+        with zipfile.ZipFile(archive, "r") as zf:
+            for member in zf.namelist():
+                if _state.cancel.is_set():
+                    raise _Cancelled()
+                name = member.replace("\\", "/")
+                if not name or name.startswith("/") or name.startswith(".."):
+                    continue
+                if any(part == ".." for part in name.split("/")):
+                    continue
+                target = left4dead2 / name
+                info = zf.getinfo(member)
+                if info.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    if target.exists():
+                        _backup_file(target)
+                    with zf.open(member) as src, open(target, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+    try:
+        from services.data_store import set_setting
+        set_setting(METAMOD_VERSION_KEY, meta["version"])
+    except Exception:
+        pass
+    _state.set(metamod_installed=True, metamod_version=meta["version"])
+
+
+def _uninstall_metamod() -> None:
+    left4dead2 = game_dir() / "left4dead2" if game_dir() else None
+    if not left4dead2:
+        return
+    for rel in ("addons/metamod", "addons/metamod.vdf", "addons/metamod_x64.vdf"):
+        p = left4dead2 / rel
+        try:
+            if p.is_dir():
+                shutil.rmtree(p)
+            elif p.exists():
+                _backup_file(p)
+                p.unlink()
+        except Exception as e:
+            print(f"[8P] 卸载 {rel} 失败：{e}")
+    _state.set(metamod_installed=False, metamod_version=None)
+    try:
+        from services.data_store import set_setting
+        set_setting(METAMOD_VERSION_KEY, None)
     except Exception:
         pass
 
@@ -780,7 +904,10 @@ def _install_worker(vpk: Path):
         # 1) 下载 VPK 到 addons
         _download_vpk(item, vpk)
 
-        # 2) 下载并安装 SourceMod（选中版本，默认最新稳定版）
+        # 2) 安装 MetaMod（SourceMod 的加载器，必须最先装）
+        _install_metamod()
+
+        # 3) 下载并安装 SourceMod（选中版本，默认最新稳定版）
         _state.set(phase="fetch")
         version = _state.snapshot()["selected_version"] or ""
         url = _best_download_url(version)
@@ -792,13 +919,13 @@ def _install_worker(vpk: Path):
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
 
-        # 3) 下载并安装 l4dtoolz（解锁人数上限的扩展）
+        # 4) 下载并安装 l4dtoolz（解锁人数上限的扩展）
         _install_l4dtoolz(L4DTOOLZ_VERSION)
 
-        # 4) 下载并安装 l4d2_rmc + l4d2_unreservelobby（多人 + 自动大厅插件）
+        # 5) 下载并安装 l4d2_rmc + l4d2_unreservelobby（多人 + 自动大厅插件）
         _install_l4d2_rmc()
 
-        # 5) 写入配置
+        # 6) 写入配置
         cfg = autoexec_path()
         if not cfg:
             raise RuntimeError("找不到游戏 cfg 目录")
@@ -832,6 +959,8 @@ def start_uninstall() -> dict:
             _uninstall_l4d2_rmc()
             # 移除 SourceMod
             _uninstall_sourcemod()
+            # 移除 MetaMod（SourceMod 已删，最后删加载器）
+            _uninstall_metamod()
             # 移除 autoexec.cfg 里的标记区块
             if cfg:
                 _remove_cfg_block(cfg)

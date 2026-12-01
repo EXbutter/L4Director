@@ -106,6 +106,8 @@ function EightPlayersCard() {
   const configured = !!info?.cfg_configured;
   const smInstalled = !!info?.sourcemod_installed;
   const smVersion = info?.sourcemod_version;
+  const mmInstalled = !!info?.metamod_installed;
+  const mmVersion = info?.metamod_version;
   const l4dtoolzInstalled = !!info?.l4dtoolz_installed;
   const l4dtoolzVersion = info?.l4dtoolz_version;
   const rmcInstalled = !!info?.l4d2_rmc_installed;
@@ -120,14 +122,15 @@ function EightPlayersCard() {
       tone: 'warning',
       description: (
         <>
-          会完成五步：① 下载创意工坊 <strong>Eight-person mod</strong>（ID {info?.workshop_id || '2539311505'}）；
-          ② 从 GitHub 安装 <strong>SourceMod</strong>（含 MetaMod）；
-          ③ 安装 <strong>l4dtoolz</strong>（解锁人数上限的扩展）；
-          ④ 安装 <strong>l4d2_rmc + l4d2_unreservelobby</strong>（多人 + 自动大厅插件）；
-          ⑤ 写入 <code>sv_maxplayers 8</code>、<code>sv_force_unreserved 1</code> 等 8 人配置。
+          会完成六步：① 下载创意工坊 <strong>Eight-person mod</strong>（ID {info?.workshop_id || '2539311505'}）；
+          ② 安装 <strong>MetaMod</strong>（插件加载器，SourceMod 的前提）；
+          ③ 安装 <strong>SourceMod</strong>；
+          ④ 安装 <strong>l4dtoolz</strong>（解锁人数上限的扩展）；
+          ⑤ 安装 <strong>l4d2_rmc + l4d2_unreservelobby</strong>（多人 + 自动大厅插件）；
+          ⑥ 写入 <code>sv_maxplayers 8</code>、<code>sv_force_unreserved 1</code> 等配置。
         </>
       ),
-      note: 'l4dtoolz 是真正把 4 人上限解锁到 8 人的扩展；l4d2_rmc 提供投票改人数和自动移除大厅。写前会备份，卸载可还原。',
+      note: 'MetaMod 与 l4dtoolz 是真正让引擎认 8 人的关键；之前漏装 MetaMod 会导致 plugin_print 为空。写前会备份，卸载可还原。',
       confirmText: '开始安装',
     });
     if (!ok) return;
@@ -174,7 +177,8 @@ function EightPlayersCard() {
               {info?.vpk_path}
             </div>
             <div className="tool-card__path" title={info?.sourcemod_dir || ''}>
-              SourceMod：{smInstalled ? (smVersion ? `已安装 ${smVersion}` : '已安装') : '未安装'}
+              MetaMod：{mmInstalled ? (mmVersion ? `已安装 ${mmVersion}` : '已安装') : '未安装'}
+              ；SourceMod：{smInstalled ? (smVersion ? `已安装 ${smVersion}` : '已安装') : '未安装'}
             </div>
             <div className="tool-card__path">
               l4dtoolz：{l4dtoolzInstalled ? (l4dtoolzVersion ? `已安装 ${l4dtoolzVersion}` : '已安装') : '未安装'}

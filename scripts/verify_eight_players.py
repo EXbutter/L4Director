@@ -106,19 +106,46 @@ check_true('sourcemod.cfg 已写入', (L4D2 / 'cfg' / 'sourcemod' / 'sourcemod.c
 check('SourceMod 版本已记录', ep.status()['sourcemod_version'], '1.12.0')
 
 # ── 6. 卸载 SourceMod ────────────────────────────────────────────────────
+# 注意：SourceMod 的卸载**不负责**删 metamod（那是 MetaMod 的职责），
+# 所以这里只断言 sourcemod 目录消失，metamod 的清理在第 7 段单独验证。
 ep._uninstall_sourcemod()
 check_true('卸载后 sourcemod 目录消失', not (L4D2 / 'addons' / 'sourcemod').exists())
-check_true('卸载后 metamod 目录消失', not (L4D2 / 'addons' / 'metamod').exists())
-check_true('卸载后 metamod.vdf 消失', not (L4D2 / 'addons' / 'metamod.vdf').exists())
 check('卸载后版本清空', ep.status()['sourcemod_version'], None)
 
-# ── 7. l4dtoolz 安装（离线，monkeypatch 下载 + 假 zip）────────────────────
+# ── 7. MetaMod 安装（离线，monkeypatch 下载 + 假 zip）────────────────────
+# 这是「plugin_print 为空」的根因：SourceMod zip 不含 MetaMod 本体与 metamod.vdf
 import zipfile as _zipfile
 import io as _io
 
-# 重建 sourcemod 目录（l4dtoolz 装进 addons/sourcemod/extensions）
 ADDONS.mkdir(parents=True, exist_ok=True)
 
+def _fake_mm_download(url, dest):
+    buf = _io.BytesIO()
+    with _zipfile.ZipFile(buf, 'w') as zf:
+        zf.writestr('addons/metamod/bin/server.dll', b'MM_SERVER')
+        zf.writestr('addons/metamod/metaplugins.ini', b'// metaplugins\n')
+        zf.writestr('addons/metamod.vdf', b'"Plugin"\n{\n\t"file"\t"addons/metamod/bin/server"\n}\n')
+    dest.write_bytes(buf.getvalue())
+
+ep._download_url_to = _fake_mm_download
+# 跳过真实 GitHub 查询
+ep._fetch_metamod_version = lambda: {'tag': '1.12.0.1231', 'version': '1.12.0.1231', 'url': 'fake', 'size': 0}
+
+ep._install_metamod()
+check_true('MetaMod server.dll 已装', (L4D2 / 'addons' / 'metamod' / 'bin' / 'server.dll').exists())
+check_true('MetaMod metamod.vdf 已装（关键加载入口）', (L4D2 / 'addons' / 'metamod.vdf').exists())
+check('MetaMod 版本已记录', ep.status()['metamod_version'], '1.12.0.1231')
+
+# 卸载 SourceMod 不应删掉 MetaMod
+ep._uninstall_sourcemod()
+check_true('卸载 SourceMod 后 MetaMod 仍在', (L4D2 / 'addons' / 'metamod' / 'bin' / 'server.dll').exists())
+
+# 卸载 MetaMod 才删
+ep._uninstall_metamod()
+check_true('卸载 MetaMod 后 server.dll 消失', not (L4D2 / 'addons' / 'metamod' / 'bin' / 'server.dll').exists())
+check_true('卸载 MetaMod 后 metamod.vdf 消失', not (L4D2 / 'addons' / 'metamod.vdf').exists())
+
+# ── 8. l4dtoolz 安装（离线，monkeypatch 下载 + 假 zip）────────────────────
 def _fake_download_url_to(url, dest):
     # 假装下载 l4dtoolz zip，内容含 l4dtoolz.dll + l4dtoolz.vdf
     buf = _io.BytesIO()
