@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useCallback, useRef, useLayoutEffect, mem
 import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
-import { useStore, getApiBase, ModData, ConflictDetail, WorkshopUpdateItem } from '../store/useStore';
+import { useStore, getApiBase, ModData, ConflictDetail, WorkshopUpdateItem, normalizeModKey } from '../store/useStore';
 import { ToolBar } from './ToolBar';
 import { ThumbImage } from './ThumbImage';
 import { DefaultCover } from './DefaultCover';
@@ -1851,30 +1851,50 @@ export function MyModsPage() {
                 </div>
               ) : (
                 <ul className="order-drawer__list">
-                  {orderList.map((key, i) => (
-                    <li key={key} className="order-drawer__item">
-                      <span className="order-drawer__idx">{i + 1}</span>
-                      <code className="order-drawer__key" title={key}>{key}</code>
-                      <span className="order-drawer__actions">
-                        <button
-                          className="order-drawer__move"
-                          disabled={i === 0}
-                          onClick={() => moveOrder(i, -1)}
-                          title="上移（优先级提高，后加载的会覆盖先加载）"
-                        >
-                          ↑
-                        </button>
-                        <button
-                          className="order-drawer__move"
-                          disabled={i === orderList.length - 1}
-                          onClick={() => moveOrder(i, 1)}
-                          title="下移（优先级降低）"
-                        >
-                          ↓
-                        </button>
-                      </span>
-                    </li>
-                  ))}
+                  {orderList.map((key, i) => {
+                    // addonlist 的 key：本地 = "xxx.vpk"，工坊 = "workshop\xxx.vpk"
+                    // 用 normalizeModKey + is_workshop 匹配到对应的 ModData，才能显示正确名称与封面
+                    const norm = normalizeModKey(key);
+                    const isWs = key.toLowerCase().includes('workshop');
+                    const m = mods.find((mm) => normalizeModKey(mm.name) === norm && mm.is_workshop === isWs)
+                      || mods.find((mm) => normalizeModKey(mm.name) === norm);
+                    const title = m ? getModTitle(m, getModDisplayName(m.name) || undefined) : key;
+                    const thumb = m ? resolveUrl(m.thumbnail_url) : null;
+                    return (
+                      <li key={key} className="order-drawer__item">
+                        <span className="order-drawer__idx">{i + 1}</span>
+                        <span className="order-drawer__thumb">
+                          {thumb ? (
+                            <img src={thumb} alt="" loading="lazy" />
+                          ) : (
+                            <DefaultCover />
+                          )}
+                        </span>
+                        <span className="order-drawer__meta">
+                          <span className="order-drawer__name" title={title}>{title}</span>
+                          <span className="order-drawer__key" title={key}>{key}</span>
+                        </span>
+                        <span className="order-drawer__actions">
+                          <button
+                            className="order-drawer__move"
+                            disabled={i === 0}
+                            onClick={() => moveOrder(i, -1)}
+                            title="上移（优先级提高，后加载的会覆盖先加载）"
+                          >
+                            ↑
+                          </button>
+                          <button
+                            className="order-drawer__move"
+                            disabled={i === orderList.length - 1}
+                            onClick={() => moveOrder(i, 1)}
+                            title="下移（优先级降低）"
+                          >
+                            ↓
+                          </button>
+                        </span>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
