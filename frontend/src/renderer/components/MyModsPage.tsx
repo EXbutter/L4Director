@@ -92,6 +92,47 @@ function resolveUrl(url: string | null): string | null {
   return url;
 }
 
+/**
+ * 拖拽跟手浮层的内容：和列表行同一套「key → ModData」匹配，保证浮层里
+ * 显示的名称与封面和它离开列表前完全一致。
+ */
+function OrderGhostContent({
+  itemKey,
+  mods,
+  getModTitle,
+  getModDisplayName,
+  resolveUrl,
+}: {
+  itemKey: string;
+  mods: ModData[];
+  getModTitle: (m: ModData, customName?: string | null) => string;
+  getModDisplayName: (name: string) => string | null;
+  resolveUrl: (url: string | null) => string | null;
+}) {
+  const norm = normalizeModKey(itemKey);
+  const isWs = itemKey.toLowerCase().includes('workshop');
+  const m = mods.find((mm) => normalizeModKey(mm.name) === norm && mm.is_workshop === isWs)
+    || mods.find((mm) => normalizeModKey(mm.name) === norm);
+  const title = m ? getModTitle(m, getModDisplayName(m.name) || undefined) : itemKey;
+  const thumb = m ? resolveUrl(m.thumbnail_url) : null;
+  return (
+    <>
+      <span className="order-drawer__grip">⋮⋮</span>
+      <span className="order-drawer__thumb">
+        {thumb ? (
+          <ThumbImage src={thumb} alt="" maxWidth={40} maxHeight={40} animation="off" />
+        ) : (
+          <DefaultCover />
+        )}
+      </span>
+      <span className="order-drawer__meta">
+        <span className="order-drawer__name">{title}</span>
+        <span className="order-drawer__key">{itemKey}</span>
+      </span>
+    </>
+  );
+}
+
 function useIntersectionObserver(
   // 只暴露观察器池支持的两种配置：threshold 在 IntersectionObserverInit 里可以是
   // 数组（多阈值），池按单一 threshold 合并，这里直接收窄，避免把数组悄悄传进去。
@@ -557,9 +598,20 @@ export function MyModsPage() {
   const [orderList, setOrderList] = useState<{ key: string; enabled: boolean }[]>([]);
   const [orderLoading, setOrderLoading] = useState(false);
   const [orderSaving, setOrderSaving] = useState(false);
-  /** 拖拽排序：正在拖的源索引 */
+  /** 拖拽排序：正在拖的源索引（列表里该行变为占位空槽） */
   const [dragFrom, setDragFrom] = useState<number | null>(null);
+  /** 跟手浮层的状态：位置 + 尺寸 + 内容 */
+  const [dragGhost, setDragGhost] = useState<{
+    x: number; y: number; w: number; h: number; index: number; key: string;
+  } | null>(null);
+  /** 拖出侧边栏（松手会回弹原位） */
+  const [dragOutside, setDragOutside] = useState(false);
   const orderListRef = useRef<HTMLUListElement | null>(null);
+  const orderDrawerRef = useRef<HTMLDivElement | null>(null);
+  /** 每个条目的 DOM 节点（FLIP 动画 + 命中检测用） */
+  const orderItemRefs = useRef<Map<number, HTMLLIElement>>(new Map());
+  /** 拖拽开始时的原始顺序（拖出回弹用） */
+  const dragStartListRef = useRef<{ key: string; enabled: boolean }[] | null>(null);
   /** 自动滚动：鼠标靠近上下边界时持续滚动的 rAF 句柄与方向 */
   const autoScrollRef = useRef<{ raf: number; dir: number } | null>(null);
   // 右键菜单里「+ 新建标签」的输入框内容（null = 输入框没展开）。
@@ -1425,12 +1477,15 @@ export function MyModsPage() {
 
   /** 指针拖拽：实时重排。不用原生 HTML5 drag —— 它强制带一个无法消除的拖影，
       且移动源 DOM 后容易中断拖拽。 */
-  const orderDragRef = useRef<{ from: number; pointerId: number } | null>(null);
+  const orderDragRef = useRef<{ from: number; pointerId: number; started: boolean } | null>(null);
 
   const endOrderDrag = useCallback(() => {
     stopAutoScroll();
     orderDragRef.current = null;
+    dragStartListRef.current = null;
     setDragFrom(null);
+    setDragGhost(null);
+    setDragOutside(false);
     document.body.classList.remove('order-dragging');
   }, [stopAutoScroll]);
 
@@ -1446,11 +1501,58 @@ export function MyModsPage() {
     return Math.max(0, children.length - 1);
   }, []);
 
+  /**
+   * FLIP 动画：重排前后记录每个条目的位置差，用 transform 反向偏移再过渡回 0，
+   * 让「其他行自动补齐」是滑过去而不是瞬间跳过去。
+   */
+  const animateOrderReflow = useCallback(() => {
+    const nodes = orderItemRefs.current;
+    nodes.forEach((node) => {
+      if (!node || node.dataset.flipTop === undefined) return;
+      const prevTop = parseFloat(node.dataset.flipTop);
+      const nextTop = node.getBoundingClientRect().top;
+      const delta = prevTop - nextTop;
+      if (Math.abs(delta) < 1) return;
+      // 先瞬间位移到旧位置，再过渡回自然位置
+      node.style.transition = 'none';
+      node.style.transform = `translateY(${delta}px)`;
+      // 强制回流，确保上面的 transform 生效后再清掉
+      void node.offsetHeight;
+      node.style.transition = 'transform 180ms var(--ease-soft)';
+      node.style.transform = '';
+    });
+  }, []);
+
+  /** 记录重排前的位置（FLIP 的 First） */
+  const snapshotOrderTops = useCallback(() => {
+    orderItemRefs.current.forEach((node) => {
+      if (node) node.dataset.flipTop = String(node.getBoundingClientRect().top);
+    });
+  }, []);
+
   const handleOrderPointerMove = useCallback((e: PointerEvent) => {
     const st = orderDragRef.current;
     if (!st) return;
     const el = orderListRef.current;
     if (!el) return;
+
+    // 浮层跟手
+    if (st.started) {
+      setDragGhost((g) => (g ? { ...g, x: e.clientX, y: e.clientY } : g));
+    }
+
+    // 是否拖出了侧边栏（松手回弹原位）
+    const drawer = orderDrawerRef.current;
+    if (drawer) {
+      const dr = drawer.getBoundingClientRect();
+      const outside =
+        e.clientX < dr.left || e.clientX > dr.right || e.clientY < dr.top || e.clientY > dr.bottom;
+      setDragOutside(outside);
+      if (outside) {
+        stopAutoScroll();
+        return;   // 在侧边栏外不再重排
+      }
+    }
 
     // 边界自动滚动
     const rect = el.getBoundingClientRect();
@@ -1467,17 +1569,31 @@ export function MyModsPage() {
 
     const over = resolveOrderIndexAt(e.clientY);
     if (over !== st.from) {
+      snapshotOrderTops();
       moveOrderTo(st.from, over);
       st.from = over;
       setDragFrom(over);
+      // DOM 更新后再做 FLIP 收尾
+      requestAnimationFrame(() => animateOrderReflow());
     }
-  }, [moveOrderTo, resolveOrderIndexAt, startAutoScroll, stopAutoScroll]);
+  }, [moveOrderTo, resolveOrderIndexAt, startAutoScroll, stopAutoScroll, snapshotOrderTops, animateOrderReflow]);
+
+  const finishOrderDrag = useCallback(() => {
+    const st = orderDragRef.current;
+    // 拖出侧边栏松手 → 整表回到拖拽开始前的顺序（其他行也让回去）
+    if (st?.started && dragStartListRef.current && dragOutside) {
+      snapshotOrderTops();
+      setOrderList(dragStartListRef.current);
+      requestAnimationFrame(() => animateOrderReflow());
+    }
+    endOrderDrag();
+  }, [dragOutside, endOrderDrag, snapshotOrderTops, animateOrderReflow]);
 
   // 指针在窗口任意位置移动都要跟：监听挂到 window，松手即结束
   useEffect(() => {
     const onMove = (e: PointerEvent) => handleOrderPointerMove(e);
     const onUp = () => {
-      if (orderDragRef.current) endOrderDrag();
+      if (orderDragRef.current) finishOrderDrag();
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -1487,24 +1603,34 @@ export function MyModsPage() {
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
     };
-  }, [handleOrderPointerMove, endOrderDrag]);
+  }, [handleOrderPointerMove, finishOrderDrag]);
 
-  /** 开始拖拽某一行 */
+  /** 开始拖拽某一行：记录起点、原始顺序、浮层尺寸 */
   const beginOrderDrag = useCallback((index: number, e: React.PointerEvent) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    orderDragRef.current = { from: index, pointerId: e.pointerId };
+    const node = orderItemRefs.current.get(index);
+    const rect = node?.getBoundingClientRect();
+    orderDragRef.current = { from: index, pointerId: e.pointerId, started: true };
+    dragStartListRef.current = orderList.map((it) => ({ ...it }));
     setDragFrom(index);
-    // 拖拽期间禁掉文本选中，避免整页被划蓝
+    setDragGhost({
+      x: e.clientX,
+      y: e.clientY,
+      w: rect?.width || 0,
+      h: rect?.height || 0,
+      index,
+      key: orderList[index]?.key || '',
+    });
     document.body.classList.add('order-dragging');
-  }, []);
+  }, [orderList]);
 
-  /** 拖拽结束收尾 */
+  /** 拖拽结束收尾（原生 drag 事件入口，保留兼容） */
   const handleOrderDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    endOrderDrag();
-  }, [endOrderDrag]);
+    finishOrderDrag();
+  }, [finishOrderDrag]);
 
   /** 保存顺序到 addonlist.txt（只提交已启用条目的 key） */
   const saveOrder = useCallback(async () => {
@@ -1999,7 +2125,7 @@ export function MyModsPage() {
           onDragOver={(e) => e.stopPropagation()}
           onDrop={(e) => e.stopPropagation()}
         >
-          <div className="order-drawer" onClick={(e) => e.stopPropagation()}>
+          <div className="order-drawer" ref={orderDrawerRef} onClick={(e) => e.stopPropagation()}>
             <div className="order-drawer__head">
               <div className="order-drawer__title">
                 <h3>加载顺序</h3>
@@ -2044,6 +2170,10 @@ export function MyModsPage() {
                       <li
                         key={key}
                         className={cls}
+                        ref={(el) => {
+                          if (el) orderItemRefs.current.set(i, el);
+                          else orderItemRefs.current.delete(i);
+                        }}
                         onPointerDown={(e) => {
                           // 只在把手/空白处按下才拖，避免影响输入框和按钮
                           const target = e.target as HTMLElement;
@@ -2127,6 +2257,27 @@ export function MyModsPage() {
               </div>
             )}
           </div>
+
+          {/* 跟手浮层：被拖的那一条脱离列表跟着指针走。
+              用 fixed + 指针坐标定位，transform 只做居中偏移，不参与布局。 */}
+          {dragGhost && (
+            <div
+              className={`order-drag-ghost${dragOutside ? ' is-outside' : ''}`}
+              style={{
+                width: dragGhost.w ? `${dragGhost.w}px` : undefined,
+                left: dragGhost.x,
+                top: dragGhost.y - (dragGhost.h ? dragGhost.h / 2 : 0),
+              }}
+            >
+              <OrderGhostContent
+                itemKey={dragGhost.key}
+                mods={mods}
+                getModTitle={getModTitle}
+                getModDisplayName={getModDisplayName}
+                resolveUrl={resolveUrl}
+              />
+            </div>
+          )}
         </div>
       )}
 
