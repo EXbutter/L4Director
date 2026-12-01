@@ -1422,6 +1422,8 @@ export function MyModsPage() {
   /** 拖拽经过：根据指针位置算当前悬停的条目索引，并处理边界自动滚动 */
   const handleOrderDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
+    // 阻止冒泡到 window：否则全局「拖入 vpk 导入」会误判成拖文件进来
+    e.stopPropagation();
     const el = orderListRef.current;
     if (!el) return;
 
@@ -1453,7 +1455,9 @@ export function MyModsPage() {
   }, [orderList.length, startAutoScroll, stopAutoScroll]);
 
   /** 拖拽结束：把源项移动到目标位置 */
-  const handleOrderDrop = useCallback(() => {
+  const handleOrderDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
     stopAutoScroll();
     if (dragFrom !== null && dragOver !== null) {
       moveOrderTo(dragFrom, dragOver);
@@ -1946,7 +1950,15 @@ export function MyModsPage() {
            L4D2 的加载顺序 = addonlist.txt 条目行序（后加载覆盖先加载）。
            上下移动条目调整顺序，保存即写回；写前自动历史快照，可回滚。 */}
       {orderOpen && (
-        <div className={`order-drawer-mask${orderClosing ? ' order-drawer-mask--closing' : ''}`} onClick={closeOrderPanel}>
+        <div
+          className={`order-drawer-mask${orderClosing ? ' order-drawer-mask--closing' : ''}`}
+          onClick={closeOrderPanel}
+          // 抽屉内部的拖拽一律不冒泡到 window：全局「拖入 vpk 导入」只认真正从
+          // 资源管理器拖进来的文件（见 DropOverlay 的 hasFilePayload），这里再拦一层。
+          onDragEnter={(e) => e.stopPropagation()}
+          onDragOver={(e) => e.stopPropagation()}
+          onDrop={(e) => e.stopPropagation()}
+        >
           <div className="order-drawer" onClick={(e) => e.stopPropagation()}>
             <div className="order-drawer__head">
               <div className="order-drawer__title">

@@ -15,11 +15,27 @@ function previewNames(names: string[], limit = 3): string {
   return names.length > limit ? `${head.join('、')} 等` : head.join('、');
 }
 
+/**
+ * 这次拖拽是否真的带着文件（从资源管理器拖进来）。
+ *
+ * 必须判断：页面内部也有可拖拽元素（加载顺序抽屉的行、卡片等），它们的
+ * drag 事件同样会冒泡到 window。以前只按「有 dragenter 就亮遮罩」处理，
+ * 于是在抽屉里拖动排序时会误触发「拖到这里一键添加 Mod」的导入遮罩。
+ * 文件拖拽的 dataTransfer.types 一定含 'Files'，内部拖拽只有 'text/plain'。
+ */
+function hasFilePayload(e: DragEvent): boolean {
+  const types = e.dataTransfer?.types;
+  if (!types) return false;
+  return Array.from(types).includes('Files');
+}
+
 export function DropOverlay({ addonsPath }: DropOverlayProps) {
   const [visible, setVisible] = useState(false);
   const dragCounter = useRef(0);
 
   const handleDragEnter = useCallback((e: DragEvent) => {
+    // 内部拖拽（排序、拖卡片）直接忽略，不亮遮罩
+    if (!hasFilePayload(e)) return;
     e.preventDefault();
     e.stopPropagation();
     dragCounter.current++;
@@ -29,6 +45,7 @@ export function DropOverlay({ addonsPath }: DropOverlayProps) {
   }, []);
 
   const handleDragOver = useCallback((e: DragEvent) => {
+    if (!hasFilePayload(e)) return;
     e.preventDefault();
     e.stopPropagation();
     if (e.dataTransfer) {
@@ -37,6 +54,7 @@ export function DropOverlay({ addonsPath }: DropOverlayProps) {
   }, []);
 
   const handleDragLeave = useCallback((e: DragEvent) => {
+    if (!hasFilePayload(e)) return;
     e.preventDefault();
     e.stopPropagation();
     dragCounter.current--;
@@ -47,6 +65,8 @@ export function DropOverlay({ addonsPath }: DropOverlayProps) {
   }, []);
 
   const handleDrop = useCallback(async (e: DragEvent) => {
+    // 内部拖拽松手：不接管，交给页面自己的 drop 处理
+    if (!hasFilePayload(e)) return;
     e.preventDefault();
     e.stopPropagation();
     dragCounter.current = 0;
