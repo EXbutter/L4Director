@@ -5,7 +5,7 @@
  * DXVK 安装/卸载在后端后台线程执行，前端 1s 轮询一次状态，busy 时显示进度条，
  * 完成后根据 installed / error 刷新结论。
  */
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../store/useStore';
 import { showToast } from './Toast';
@@ -42,23 +42,17 @@ function fmtBytes(n: number): string {
 }
 
 /**
- * 版本选择 + 测速行（DXVK / SourceMod 共用）。
- * 有版本列表时渲染下拉；测速结果显示在右侧。
+ * 版本选择行（DXVK / SourceMod 共用）。
+ * 只显示版本下拉；测速已改为后台自动（下载前自动选最快源），不在这里展示。
  */
 function VersionSelect({
   versions,
   selected,
   onSelect,
-  speedTesting,
-  speedResult,
-  onSpeedTest,
 }: {
   versions: { version: string; tag: string; size: number }[];
   selected: string | null;
   onSelect: (version: string) => void;
-  speedTesting: boolean;
-  speedResult: { ok: boolean; speed_mbps: number; error: string | null } | null;
-  onSpeedTest: () => void;
 }) {
   if (versions.length === 0) return null;
   return (
@@ -78,21 +72,7 @@ function VersionSelect({
           ))}
         </select>
       </label>
-      <button
-        className="tool-version__speed"
-        onClick={onSpeedTest}
-        disabled={speedTesting}
-        title="下载一小段测速，估一个平均速度"
-      >
-        {speedTesting ? '测速中…' : '测速'}
-      </button>
-      {speedResult && (
-        <span className={`tool-version__result${speedResult.ok ? ' is-ok' : ' is-fail'}`}>
-          {speedResult.ok
-            ? `${speedResult.speed_mbps.toFixed(1)} MB/s`
-            : speedResult.error || '测速失败'}
-        </span>
-      )}
+      <span className="tool-version__hint">下载前自动测速，选最快源</span>
     </div>
   );
 }
@@ -100,7 +80,7 @@ function VersionSelect({
 function EightPlayersCard() {
   const {
     eightPlayersInfo, fetchEightPlayers, installEightPlayers, uninstallEightPlayers, cancelEightPlayers,
-    fetchEightPlayersVersions, selectEightPlayersVersion, speedTestEightPlayers,
+    fetchEightPlayersVersions, selectEightPlayersVersion,
   } = useStore(
     useShallow((s) => ({
       eightPlayersInfo: s.eightPlayersInfo,
@@ -110,7 +90,6 @@ function EightPlayersCard() {
       cancelEightPlayers: s.cancelEightPlayers,
       fetchEightPlayersVersions: s.fetchEightPlayersVersions,
       selectEightPlayersVersion: s.selectEightPlayersVersion,
-      speedTestEightPlayers: s.speedTestEightPlayers,
     })),
   );
 
@@ -196,9 +175,6 @@ function EightPlayersCard() {
               versions={info?.versions || []}
               selected={info?.selected_version || null}
               onSelect={(v) => void selectEightPlayersVersion(v)}
-              speedTesting={!!info?.speed_testing}
-              speedResult={info?.speed_result || null}
-              onSpeedTest={() => void speedTestEightPlayers()}
             />
           </>
         )}
@@ -260,7 +236,7 @@ function EightPlayersCard() {
 function DxvkCard() {
   const {
     dxvkInfo, fetchDxvk, installDxvk, uninstallDxvk, cancelDxvk,
-    fetchDxvkVersions, selectDxvkVersion, speedTestDxvk,
+    fetchDxvkVersions, selectDxvkVersion,
   } = useStore(
     useShallow((s) => ({
       dxvkInfo: s.dxvkInfo,
@@ -270,7 +246,6 @@ function DxvkCard() {
       cancelDxvk: s.cancelDxvk,
       fetchDxvkVersions: s.fetchDxvkVersions,
       selectDxvkVersion: s.selectDxvkVersion,
-      speedTestDxvk: s.speedTestDxvk,
     })),
   );
 
@@ -351,9 +326,6 @@ function DxvkCard() {
           versions={info?.versions || []}
           selected={info?.selected_version || null}
           onSelect={(v) => void selectDxvkVersion(v)}
-          speedTesting={!!info?.speed_testing}
-          speedResult={info?.speed_result || null}
-          onSpeedTest={() => void speedTestDxvk()}
         />
 
         {busy && (

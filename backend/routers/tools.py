@@ -31,15 +31,6 @@ def dxvk_select_version(data: dict):
     return result
 
 
-@router.post("/api/tools/dxvk/speed-test")
-def dxvk_speed_test():
-    """对当前选中版本测速（后台线程）。"""
-    result = dxvk.run_speed_test()
-    if not result.get("ok"):
-        raise HTTPException(status_code=400, detail=result.get("error"))
-    return result
-
-
 @router.post("/api/tools/dxvk/install")
 def dxvk_install():
     """后台开始安装 DXVK（下载 + 解压 + 备份 + 写 DLL）。"""
@@ -84,14 +75,6 @@ def eight_players_select_version(data: dict):
     if not ver:
         raise HTTPException(status_code=400, detail="缺少 version")
     result = eight_players.select_version(str(ver))
-    if not result.get("ok"):
-        raise HTTPException(status_code=400, detail=result.get("error"))
-    return result
-
-
-@router.post("/api/tools/eight-players/speed-test")
-def eight_players_speed_test():
-    result = eight_players.run_speed_test()
     if not result.get("ok"):
         raise HTTPException(status_code=400, detail=result.get("error"))
     return result

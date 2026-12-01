@@ -121,3 +121,56 @@ def speed_test(url: str, fetch_bytes: int = 2 * 1024 * 1024, max_seconds: float 
         "elapsed_ms": int(elapsed * 1000),
         "error": None if received > 0 else "没有收到数据",
     }
+
+
+# ── 镜像候选与「自动测速选最快」────────────────────────────────────────────
+# GitHub 直连国内通常较慢/不稳，下面几个是国内常用的加速镜像。顺序即优先级，
+# 但最终仍以实测速度为准 —— 测速选最快的，而不是按列表顺序硬挑。
+_MIRROR_TEMPLATES = [
+    ("GitHub 直连", "https://github.com/{repo}/releases/download/{tag}/{file}"),
+    ("gh-proxy.com", "https://gh-proxy.com/https://github.com/{repo}/releases/download/{tag}/{file}"),
+    ("ghfast.top", "https://ghfast.top/https://github.com/{repo}/releases/download/{tag}/{file}"),
+    ("gh.llkk.cc", "https://gh.llkk.cc/https://github.com/{repo}/releases/download/{tag}/{file}"),
+    ("mirror.ghproxy.com", "https://mirror.ghproxy.com/https://github.com/{repo}/releases/download/{tag}/{file}"),
+]
+
+
+def mirror_candidates(repo: str, tag: str, filename: str) -> list[dict]:
+    """生成某个 release 资产的多个下载候选：GitHub 直连 + 若干国内镜像。
+
+    返回 [{name, url}]。
+    """
+    out: list[dict] = []
+    for name, tpl in _MIRROR_TEMPLATES:
+        url = tpl.format(repo=repo, tag=tag, file=filename)
+        out.append({"name": name, "url": url})
+    return out
+
+
+def fastest_mirror(repo: str, tag: str, filename: str,
+                   fetch_bytes: int = 2 * 1024 * 1024,
+                   max_seconds_each: float = 6.0) -> dict:
+    """对 GitHub 直连 + 各镜像逐一测速，选最快的。
+
+    返回 {ok, name, url, speed_mbps}；全部失败时 ok=False，url 回落到 GitHub 直连
+    （让上层仍然能尝试下载，而不是直接判死）。
+    """
+    candidates = mirror_candidates(repo, tag, filename)
+    best: Optional[dict] = None
+    for c in candidates:
+        r = speed_test(c["url"], fetch_bytes=fetch_bytes, max_seconds=max_seconds_each)
+        if not r["ok"]:
+            continue
+        if best is None or r["speed_mbps"] > best["speed_mbps"]:
+            best = {"name": c["name"], "url": c["url"], "speed_mbps": r["speed_mbps"]}
+    if best:
+        best["ok"] = True
+        return best
+    # 全失败：回落直连，给下载一个机会
+    direct = next((c for c in candidates if c["name"] == "GitHub 直连"), candidates[0] if candidates else None)
+    return {
+        "ok": False,
+        "name": direct["name"] if direct else "GitHub 直连",
+        "url": direct["url"] if direct else "",
+        "speed_mbps": 0.0,
+    }

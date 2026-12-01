@@ -604,7 +604,6 @@ interface AppState {
   cancelDxvk: () => Promise<void>;
   fetchDxvkVersions: () => Promise<void>;
   selectDxvkVersion: (version: string) => Promise<void>;
-  speedTestDxvk: () => Promise<void>;
   // ===== v1.4.0「工具 · 8 人插件」=====
   eightPlayersInfo: EightPlayersInfo | null;
   fetchEightPlayers: () => Promise<void>;
@@ -613,7 +612,6 @@ interface AppState {
   cancelEightPlayers: () => Promise<void>;
   fetchEightPlayersVersions: () => Promise<void>;
   selectEightPlayersVersion: (version: string) => Promise<void>;
-  speedTestEightPlayers: () => Promise<void>;
 }
 
 // ===== v1.4.0「工具 · DXVK」=====
@@ -2068,13 +2066,6 @@ export const useStore = create<AppState>((set, get) => ({
       showToast('无法连接到后端服务', 'error');
     }
   },
-  speedTestDxvk: async () => {
-    try {
-      await fetch(`${API_BASE}/api/tools/dxvk/speed-test`, { method: 'POST' });
-    } catch {
-      showToast('测速请求失败', 'error');
-    }
-  },
 
   // ===== v1.4.0「工具 · 8 人插件」=====
   fetchEightPlayers: async () => {
@@ -2154,13 +2145,6 @@ export const useStore = create<AppState>((set, get) => ({
       if (current) set({ eightPlayersInfo: { ...current, selected_version: version } });
     } catch {
       showToast('无法连接到后端服务', 'error');
-    }
-  },
-  speedTestEightPlayers: async () => {
-    try {
-      await fetch(`${API_BASE}/api/tools/eight-players/speed-test`, { method: 'POST' });
-    } catch {
-      showToast('测速请求失败', 'error');
     }
   },
 

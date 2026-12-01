@@ -445,33 +445,30 @@ def select_version(version: str) -> dict:
     return {"ok": True, "version": version}
 
 
-def _sm_url_for_version(version: str) -> str:
+def _sm_version_meta(version: str) -> dict:
     vs = _fetch_sm_versions()
     for v in vs:
         if v["version"] == version or v["tag"] == version:
-            return v["url"]
-    # 兜底
-    return f"https://github.com/{SOURCEMOD_REPO}/releases/download/{version}/sourcemod-{version}-git-{version}-windows.zip"
+            return {"tag": v["tag"], "filename": v["url"].rsplit("/", 1)[-1], "url": v["url"]}
+    return {
+        "tag": version,
+        "filename": f"sourcemod-{version}-git-{version}-windows.zip",
+        "url": f"https://github.com/{SOURCEMOD_REPO}/releases/download/{version}/sourcemod-{version}-git-{version}-windows.zip",
+    }
 
 
-def run_speed_test() -> dict:
-    with _state.lock:
-        if _state.speed_testing:
-            return {"ok": False, "error": "正在测速中"}
-        _state.speed_testing = True
-        _state.speed_result = None
+def _best_download_url(version: str) -> str:
+    """后台自动测速（GitHub 直连 + 国内镜像），选最快的下载地址。"""
+    meta = _sm_version_meta(version)
+    _state.set(phase="speedtest")
+    best = github_tools.fastest_mirror(SOURCEMOD_REPO, meta["tag"], meta["filename"])
+    print(f"[8P] 测速选中最快源：{best['name']}（{best['speed_mbps']:.2f} MB/s）")
+    return best["url"]
 
-    def _run():
-        try:
-            ver = _state.snapshot()["selected_version"] or ""
-            url = _sm_url_for_version(ver)
-            res = github_tools.speed_test(url)
-            _state.set(speed_result=res)
-        finally:
-            _state.set(speed_testing=False)
 
-    threading.Thread(target=_run, daemon=True, name="sm-speedtest").start()
-    return {"ok": True}
+def _sm_url_for_version(version: str) -> str:
+    # 保留旧名给下载兜底；真正下载前走 _best_download_url
+    return _sm_version_meta(version)["url"]
 
 
 def _download_sourcemod(meta: dict, dest: Path) -> None:
@@ -610,7 +607,7 @@ def _install_worker(vpk: Path):
         # 2) 下载并安装 SourceMod（选中版本，默认最新稳定版）
         _state.set(phase="fetch")
         version = _state.snapshot()["selected_version"] or ""
-        url = _sm_url_for_version(version)
+        url = _best_download_url(version)
         tmpdir = Path(tempfile.mkdtemp(prefix="l4d2-sourcemod-"))
         try:
             archive = tmpdir / "sourcemod.zip"

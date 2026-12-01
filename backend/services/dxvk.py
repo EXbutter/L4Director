@@ -296,34 +296,32 @@ def select_version(version: str) -> dict:
     return {"ok": True, "version": version}
 
 
-def _url_for_version(version: str) -> str:
+def _version_meta(version: str) -> dict:
+    """选中版本对应的 tag 与资产文件名（用于镜像测速 + 下载）。"""
     vs = _fetch_versions()
     for v in vs:
         if v["version"] == version or v["tag"] == version:
-            return v["url"]
-    # 兜底：拼标准 URL
-    return f"https://github.com/{DXVK_REPO}/releases/download/v{version}/dxvk-{version}.tar.gz"
+            return {"tag": v["tag"], "filename": v["url"].rsplit("/", 1)[-1], "url": v["url"]}
+    # 兜底：拼标准 tag / 文件名
+    return {
+        "tag": f"v{version}",
+        "filename": f"dxvk-{version}.tar.gz",
+        "url": f"https://github.com/{DXVK_REPO}/releases/download/v{version}/dxvk-{version}.tar.gz",
+    }
 
 
-def run_speed_test() -> dict:
-    """对当前选中版本做测速（后台线程，结果进 state）。"""
-    with _state.lock:
-        if _state.speed_testing:
-            return {"ok": False, "error": "正在测速中"}
-        _state.speed_testing = True
-        _state.speed_result = None
+def _best_download_url(version: str) -> str:
+    """后台自动测速（GitHub 直连 + 国内镜像），选最快的下载地址。"""
+    meta = _version_meta(version)
+    _state.set(phase="speedtest")
+    best = github_tools.fastest_mirror(DXVK_REPO, meta["tag"], meta["filename"])
+    print(f"[DXVK] 测速选中最快源：{best['name']}（{best['speed_mbps']:.2f} MB/s）")
+    return best["url"]
 
-    def _run():
-        try:
-            ver = _state.snapshot()["selected_version"] or DXVK_VERSION
-            url = _url_for_version(ver)
-            res = github_tools.speed_test(url)
-            _state.set(speed_result=res)
-        finally:
-            _state.set(speed_testing=False)
 
-    threading.Thread(target=_run, daemon=True, name="dxvk-speedtest").start()
-    return {"ok": True}
+def _url_for_version(version: str) -> str:
+    # 保留此函数给旧调用点；下载前会先走 _best_download_url
+    return _version_meta(version)["url"]
 
 
 # ── 解压（只取 x32 的 DLL，逐条校验路径）────────────────────────────────
@@ -423,7 +421,7 @@ def _install_worker(target: Path):
         tmp = Path(tempfile.mkdtemp(prefix="l4d2-dxvk-"))
         archive = tmp / "dxvk.tar.gz"
         version = _state.snapshot()["selected_version"] or DXVK_VERSION
-        url = os.environ.get("L4D2_DXVK_URL") or _url_for_version(version)
+        url = os.environ.get("L4D2_DXVK_URL") or _best_download_url(version)
         try:
             _download(url, archive, cancel=cancel)
             dlls = _extract_dlls(archive, version, cancel=cancel)
