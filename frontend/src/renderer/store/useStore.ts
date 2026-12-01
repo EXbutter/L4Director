@@ -602,12 +602,18 @@ interface AppState {
   installDxvk: () => Promise<string | null>;
   uninstallDxvk: () => Promise<string | null>;
   cancelDxvk: () => Promise<void>;
+  fetchDxvkVersions: () => Promise<void>;
+  selectDxvkVersion: (version: string) => Promise<void>;
+  speedTestDxvk: () => Promise<void>;
   // ===== v1.4.0「工具 · 8 人插件」=====
   eightPlayersInfo: EightPlayersInfo | null;
   fetchEightPlayers: () => Promise<void>;
   installEightPlayers: () => Promise<string | null>;
   uninstallEightPlayers: () => Promise<string | null>;
   cancelEightPlayers: () => Promise<void>;
+  fetchEightPlayersVersions: () => Promise<void>;
+  selectEightPlayersVersion: (version: string) => Promise<void>;
+  speedTestEightPlayers: () => Promise<void>;
 }
 
 // ===== v1.4.0「工具 · DXVK」=====
@@ -620,6 +626,10 @@ export interface DxvkState {
   downloaded: number;
   total: number;
   error: string | null;
+  versions: { tag: string; version: string; url: string; size: number; published_at: string }[];
+  selected_version: string | null;
+  speed_testing: boolean;
+  speed_result: { ok: boolean; speed_mbps: number; bytes_fetched: number; elapsed_ms: number; error: string | null } | null;
 }
 
 export interface DxvkInfo extends DxvkState {
@@ -659,6 +669,10 @@ export interface EightPlayersInfo {
   downloaded: number;
   total: number;
   error: string | null;
+  versions: { tag: string; version: string; url: string; size: number; published_at: string }[];
+  selected_version: string | null;
+  speed_testing: boolean;
+  speed_result: { ok: boolean; speed_mbps: number; bytes_fetched: number; elapsed_ms: number; error: string | null } | null;
 }
 
 let API_BASE = 'http://127.0.0.1:8288';
@@ -2024,6 +2038,44 @@ export const useStore = create<AppState>((set, get) => ({
       /* ignore */
     }
   },
+  fetchDxvkVersions: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/tools/dxvk/versions`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const current = get().dxvkInfo;
+      if (current) {
+        set({ dxvkInfo: { ...current, versions: data.versions || [], selected_version: data.versions?.[0]?.version || current.selected_version } });
+      }
+    } catch {
+      /* ignore */
+    }
+  },
+  selectDxvkVersion: async (version: string) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/tools/dxvk/select-version`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({} as any));
+        showToast(data?.detail || '切换版本失败', 'error');
+        return;
+      }
+      const current = get().dxvkInfo;
+      if (current) set({ dxvkInfo: { ...current, selected_version: version } });
+    } catch {
+      showToast('无法连接到后端服务', 'error');
+    }
+  },
+  speedTestDxvk: async () => {
+    try {
+      await fetch(`${API_BASE}/api/tools/dxvk/speed-test`, { method: 'POST' });
+    } catch {
+      showToast('测速请求失败', 'error');
+    }
+  },
 
   // ===== v1.4.0「工具 · 8 人插件」=====
   fetchEightPlayers: async () => {
@@ -2072,6 +2124,44 @@ export const useStore = create<AppState>((set, get) => ({
       await fetch(`${API_BASE}/api/tools/eight-players/cancel`, { method: 'POST' });
     } catch {
       /* ignore */
+    }
+  },
+  fetchEightPlayersVersions: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/tools/eight-players/versions`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const current = get().eightPlayersInfo;
+      if (current) {
+        set({ eightPlayersInfo: { ...current, versions: data.versions || [], selected_version: data.versions?.[0]?.version || current.selected_version } });
+      }
+    } catch {
+      /* ignore */
+    }
+  },
+  selectEightPlayersVersion: async (version: string) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/tools/eight-players/select-version`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({} as any));
+        showToast(data?.detail || '切换版本失败', 'error');
+        return;
+      }
+      const current = get().eightPlayersInfo;
+      if (current) set({ eightPlayersInfo: { ...current, selected_version: version } });
+    } catch {
+      showToast('无法连接到后端服务', 'error');
+    }
+  },
+  speedTestEightPlayers: async () => {
+    try {
+      await fetch(`${API_BASE}/api/tools/eight-players/speed-test`, { method: 'POST' });
+    } catch {
+      showToast('测速请求失败', 'error');
     }
   },
 

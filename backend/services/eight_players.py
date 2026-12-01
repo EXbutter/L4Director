@@ -40,6 +40,7 @@ from services.workshop_downloader import (
     resolve_ips,
     sha1_from_url,
 )
+from services import github_tools
 
 WORKSHOP_ID = "2539311505"
 # 我们负责写入 autoexec.cfg 的配置命令（8 人房间 + 允许大厅外连入）
@@ -57,8 +58,11 @@ _CONNECT_TIMEOUT = 12.0
 _READ_TIMEOUT = 30.0
 _MAX_DOWNLOAD_BYTES = 500 * 1024 * 1024
 # SourceMod：GitHub Releases API，默认取最新稳定版
-SOURCEMOD_API = "https://api.github.com/repos/alliedmodders/sourcemod/releases/latest"
+SOURCEMOD_REPO = "alliedmodders/sourcemod"
 SOURCEMOD_VERSION_KEY = "sourcemod_version"
+# 版本列表缓存
+_sm_versions_cache: dict = {"at": 0.0, "data": []}
+_SM_VERSIONS_TTL = 300.0
 
 
 class _State:
@@ -74,6 +78,11 @@ class _State:
         self.percent = 0.0
         self.downloaded = 0
         self.total = 0
+        # 版本选择 / 测速
+        self.versions: list[dict] = []
+        self.selected_version: Optional[str] = None
+        self.speed_testing = False
+        self.speed_result: Optional[dict] = None
         self.cancel = threading.Event()
 
     def snapshot(self) -> dict:
@@ -89,6 +98,10 @@ class _State:
                 "downloaded": self.downloaded,
                 "total": self.total,
                 "error": self.error,
+                "versions": self.versions,
+                "selected_version": self.selected_version,
+                "speed_testing": self.speed_testing,
+                "speed_result": self.speed_result,
             }
 
     def set(self, **kw):
@@ -388,34 +401,77 @@ def _remove_cfg_block(cfg: Path) -> None:
     _state.set(cfg_configured=False)
 
 
-# ── SourceMod 下载 / 解压 / 安装 ─────────────────────────────────────────
-def _fetch_latest_sourcemod() -> dict:
-    """GitHub Releases API 拿最新稳定版。返回 {tag_name, url, version}。"""
-    _state.set(phase="fetch")
-    req = urllib.request.Request(SOURCEMOD_API, headers={
-        "User-Agent": "L4Director/1.0",
-        "Accept": "application/vnd.github+json",
-    })
-    with urllib.request.urlopen(req, timeout=_CONNECT_TIMEOUT) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    tag = data.get("tag_name") or ""
-    if not tag:
-        raise RuntimeError("GitHub 没有返回版本号")
-    # windows zip 资产
-    asset = None
-    for a in data.get("assets", []):
-        name = (a.get("name") or "").lower()
-        if name.endswith("windows.zip"):
-            asset = a
-            break
-    if not asset:
-        raise RuntimeError("发布里没有 windows zip 资产")
-    return {
-        "tag": tag,
-        "version": tag.lstrip("v"),
-        "url": asset.get("browser_download_url"),
-        "size": int(asset.get("size") or 0),
-    }
+# ── SourceMod 版本列表 / 下载 / 解压 / 安装 ─────────────────────────────
+def _fetch_sm_versions(force: bool = False) -> list[dict]:
+    now = time.time()
+    if not force and _sm_versions_cache["data"] and now - _sm_versions_cache["at"] < _SM_VERSIONS_TTL:
+        return _sm_versions_cache["data"]
+
+    releases = github_tools.list_releases(SOURCEMOD_REPO, max_items=15)
+    out: list[dict] = []
+    for r in releases:
+        asset = github_tools.pick_asset(r, suffix="windows.zip")
+        if not asset:
+            continue
+        out.append({
+            "tag": r["tag"],
+            "version": r["version"],
+            "url": asset["url"],
+            "size": asset["size"],
+            "published_at": r["published_at"],
+        })
+    if out:
+        _sm_versions_cache["data"] = out
+        _sm_versions_cache["at"] = now
+    return out
+
+
+def list_versions() -> dict:
+    try:
+        vs = _fetch_sm_versions()
+        _state.set(versions=vs)
+        if not _state.snapshot()["selected_version"] and vs:
+            _state.set(selected_version=vs[0]["version"])
+        return {"ok": True, "versions": vs}
+    except Exception as e:
+        return {"ok": False, "error": str(e), "versions": []}
+
+
+def select_version(version: str) -> dict:
+    vs = _fetch_sm_versions()
+    if not any(v["version"] == version or v["tag"] == version for v in vs):
+        return {"ok": False, "error": f"没有这个版本：{version}"}
+    _state.set(selected_version=version)
+    return {"ok": True, "version": version}
+
+
+def _sm_url_for_version(version: str) -> str:
+    vs = _fetch_sm_versions()
+    for v in vs:
+        if v["version"] == version or v["tag"] == version:
+            return v["url"]
+    # 兜底
+    return f"https://github.com/{SOURCEMOD_REPO}/releases/download/{version}/sourcemod-{version}-git-{version}-windows.zip"
+
+
+def run_speed_test() -> dict:
+    with _state.lock:
+        if _state.speed_testing:
+            return {"ok": False, "error": "正在测速中"}
+        _state.speed_testing = True
+        _state.speed_result = None
+
+    def _run():
+        try:
+            ver = _state.snapshot()["selected_version"] or ""
+            url = _sm_url_for_version(ver)
+            res = github_tools.speed_test(url)
+            _state.set(speed_result=res)
+        finally:
+            _state.set(speed_testing=False)
+
+    threading.Thread(target=_run, daemon=True, name="sm-speedtest").start()
+    return {"ok": True}
 
 
 def _download_sourcemod(meta: dict, dest: Path) -> None:
@@ -429,8 +485,6 @@ def _download_sourcemod(meta: dict, dest: Path) -> None:
     import socket as _socket
 
     ctx = _ssl.create_default_context()
-    host = urllib.parse.urlsplit(url).hostname or "github.com"
-    path = urllib.parse.urlsplit(url).path
     tmp = dest.with_suffix(dest.suffix + ".part")
 
     # 直接走系统网络（GitHub 走代理通常更快）
@@ -553,14 +607,15 @@ def _install_worker(vpk: Path):
         # 1) 下载 VPK 到 addons
         _download_vpk(item, vpk)
 
-        # 2) 下载并安装 SourceMod（默认最新稳定版）
+        # 2) 下载并安装 SourceMod（选中版本，默认最新稳定版）
         _state.set(phase="fetch")
-        meta = _fetch_latest_sourcemod()
+        version = _state.snapshot()["selected_version"] or ""
+        url = _sm_url_for_version(version)
         tmpdir = Path(tempfile.mkdtemp(prefix="l4d2-sourcemod-"))
         try:
             archive = tmpdir / "sourcemod.zip"
-            _download_sourcemod(meta, archive)
-            _install_sourcemod(archive, meta["version"])
+            _download_sourcemod({"url": url, "size": 0}, archive)
+            _install_sourcemod(archive, version)
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
 
@@ -625,6 +680,10 @@ def tool_info() -> dict:
     vpk = target_vpk()
     cfg = autoexec_path()
     sm = sourcemod_dir()
+    try:
+        _fetch_sm_versions()
+    except Exception:
+        pass
     return {
         "workshop_id": WORKSHOP_ID,
         "vpk_path": str(vpk) if vpk else None,

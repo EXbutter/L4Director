@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Optional
 
 from services.steam_paths import get_steam_install_path
+from services import github_tools
 
 # ── DXVK 元数据 ──────────────────────────────────────────────────────────
 # 默认从 GitHub 官方 Release 拉；国内直连 GitHub 不稳定，所以和工坊下载一样：
@@ -40,6 +41,9 @@ DXVK_DOWNLOAD_URL = (
     f"https://github.com/{DXVK_REPO}/releases/download/v{DXVK_VERSION}/"
     f"dxvk-{DXVK_VERSION}.tar.gz"
 )
+# 版本列表与测速的缓存（内存态，避免每次打开工具页都打 GitHub API）
+_versions_cache: dict = {"at": 0.0, "data": []}
+_VERSIONS_TTL = 300.0
 # L4D2 是 32 位 D3D9 游戏，只需要 x32 下的这几个；装全了没坏处但别误覆盖太多。
 DXVK_DLLS = ("d3d9.dll", "dxgi.dll", "d3d11.dll", "d3d10core.dll")
 
@@ -65,6 +69,11 @@ class _State:
         self.percent: float = 0.0
         self.downloaded = 0
         self.total = 0
+        # 版本选择
+        self.versions: list[dict] = []
+        self.selected_version: Optional[str] = None
+        self.speed_testing = False
+        self.speed_result: Optional[dict] = None
         self.cancel = threading.Event()
 
     def snapshot(self) -> dict:
@@ -77,6 +86,10 @@ class _State:
                 "downloaded": self.downloaded,
                 "total": self.total,
                 "error": self.error,
+                "versions": self.versions,
+                "selected_version": self.selected_version,
+                "speed_testing": self.speed_testing,
+                "speed_result": self.speed_result,
             }
 
     def set(self, **kw):
@@ -236,6 +249,83 @@ class _Cancelled(Exception):
     pass
 
 
+# ── 版本列表 / 测速 ─────────────────────────────────────────────────────
+def _fetch_versions(force: bool = False) -> list[dict]:
+    """拉 DXVK 的正式版列表（带缓存）。返回 [{tag, version, url, size}]。"""
+    now = time.time()
+    if not force and _versions_cache["data"] and now - _versions_cache["at"] < _VERSIONS_TTL:
+        return _versions_cache["data"]
+
+    releases = github_tools.list_releases(DXVK_REPO, max_items=12)
+    out: list[dict] = []
+    for r in releases:
+        asset = github_tools.pick_asset(r, suffix=".tar.gz")
+        if not asset:
+            continue
+        out.append({
+            "tag": r["tag"],
+            "version": r["version"],
+            "url": asset["url"],
+            "size": asset["size"],
+            "published_at": r["published_at"],
+        })
+    if out:
+        _versions_cache["data"] = out
+        _versions_cache["at"] = now
+    return out
+
+
+def list_versions() -> dict:
+    """版本列表（只读，前端填下拉）。"""
+    try:
+        vs = _fetch_versions()
+        _state.set(versions=vs)
+        if not _state.snapshot()["selected_version"] and vs:
+            _state.set(selected_version=vs[0]["version"])
+        return {"ok": True, "versions": vs}
+    except Exception as e:
+        return {"ok": False, "error": str(e), "versions": []}
+
+
+def select_version(version: str) -> dict:
+    """选定要安装的版本（校验存在）。"""
+    vs = _fetch_versions()
+    if not any(v["version"] == version or v["tag"] == version for v in vs):
+        return {"ok": False, "error": f"没有这个版本：{version}"}
+    _state.set(selected_version=version)
+    return {"ok": True, "version": version}
+
+
+def _url_for_version(version: str) -> str:
+    vs = _fetch_versions()
+    for v in vs:
+        if v["version"] == version or v["tag"] == version:
+            return v["url"]
+    # 兜底：拼标准 URL
+    return f"https://github.com/{DXVK_REPO}/releases/download/v{version}/dxvk-{version}.tar.gz"
+
+
+def run_speed_test() -> dict:
+    """对当前选中版本做测速（后台线程，结果进 state）。"""
+    with _state.lock:
+        if _state.speed_testing:
+            return {"ok": False, "error": "正在测速中"}
+        _state.speed_testing = True
+        _state.speed_result = None
+
+    def _run():
+        try:
+            ver = _state.snapshot()["selected_version"] or DXVK_VERSION
+            url = _url_for_version(ver)
+            res = github_tools.speed_test(url)
+            _state.set(speed_result=res)
+        finally:
+            _state.set(speed_testing=False)
+
+    threading.Thread(target=_run, daemon=True, name="dxvk-speedtest").start()
+    return {"ok": True}
+
+
 # ── 解压（只取 x32 的 DLL，逐条校验路径）────────────────────────────────
 def _extract_dlls(archive_path: Path, version: str, cancel=None) -> list[tuple[str, bytes]]:
     _state.set(phase="extract")
@@ -327,15 +417,16 @@ def start_install() -> dict:
 
 
 def _install_worker(target: Path):
-    url = os.environ.get("L4D2_DXVK_URL", DXVK_DOWNLOAD_URL)
     cancel = _state.cancel
     try:
         import tempfile
         tmp = Path(tempfile.mkdtemp(prefix="l4d2-dxvk-"))
         archive = tmp / "dxvk.tar.gz"
+        version = _state.snapshot()["selected_version"] or DXVK_VERSION
+        url = os.environ.get("L4D2_DXVK_URL") or _url_for_version(version)
         try:
             _download(url, archive, cancel=cancel)
-            dlls = _extract_dlls(archive, DXVK_VERSION, cancel=cancel)
+            dlls = _extract_dlls(archive, version, cancel=cancel)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
@@ -349,8 +440,8 @@ def _install_worker(target: Path):
             tmpf = dst.with_suffix(".install.tmp")
             tmpf.write_bytes(data)
             tmpf.replace(dst)
-        _write_version_marker(target, DXVK_VERSION)
-        _state.set(installed=DXVK_VERSION, phase="done", percent=100.0)
+        _write_version_marker(target, version)
+        _state.set(installed=version, phase="done", percent=100.0)
     except _Cancelled:
         _state.set(phase="idle", error=None)
     except Exception as e:
@@ -407,6 +498,11 @@ def tool_info() -> dict:
     # 不重启软件也能在界面看到（内存里的 installed 只在安装/卸载时更新）。
     refresh_installed()
     b = install_dir()
+    # 版本列表（缓存；失败不阻塞主信息）
+    try:
+        _fetch_versions()
+    except Exception:
+        pass
     return {
         "game_dir": str(game_dir()) if game_dir() else None,
         "bin_dir": str(b) if b else None,

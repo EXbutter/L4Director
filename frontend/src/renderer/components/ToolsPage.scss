@@ -27,6 +27,77 @@
   gap: 16px;
 }
 
+/* 版本选择 + 测速行 */
+.tool-version {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+
+  &__label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  &__select {
+    min-width: 150px;
+    max-width: 100%;
+    padding: 5px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-size: 12px;
+    font-family: var(--font-family);
+    outline: none;
+    cursor: pointer;
+
+    &:focus {
+      border-color: var(--accent);
+    }
+  }
+
+  &__speed {
+    flex: none;
+    padding: 5px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+    transition: border-color var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard);
+
+    &:hover:not(:disabled) {
+      border-color: var(--accent);
+      color: var(--accent-text);
+    }
+
+    &:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+  }
+
+  &__result {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+
+    &.is-ok {
+      color: #22c55e;
+      font-weight: 600;
+    }
+
+    &.is-fail {
+      color: #ef4444;
+    }
+  }
+}
+
 .tool-card {
   display: flex;
   flex-direction: column;

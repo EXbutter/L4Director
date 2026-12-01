@@ -41,22 +41,85 @@ function fmtBytes(n: number): string {
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
+/**
+ * 版本选择 + 测速行（DXVK / SourceMod 共用）。
+ * 有版本列表时渲染下拉；测速结果显示在右侧。
+ */
+function VersionSelect({
+  versions,
+  selected,
+  onSelect,
+  speedTesting,
+  speedResult,
+  onSpeedTest,
+}: {
+  versions: { version: string; tag: string; size: number }[];
+  selected: string | null;
+  onSelect: (version: string) => void;
+  speedTesting: boolean;
+  speedResult: { ok: boolean; speed_mbps: number; error: string | null } | null;
+  onSpeedTest: () => void;
+}) {
+  if (versions.length === 0) return null;
+  return (
+    <div className="tool-version">
+      <label className="tool-version__label">
+        版本
+        <select
+          className="tool-version__select"
+          value={selected || versions[0].version}
+          onChange={(e) => onSelect(e.target.value)}
+        >
+          {versions.map((v) => (
+            <option key={v.tag} value={v.version}>
+              {v.version}
+              {v.size ? `（${fmtBytes(v.size)}）` : ''}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        className="tool-version__speed"
+        onClick={onSpeedTest}
+        disabled={speedTesting}
+        title="下载一小段测速，估一个平均速度"
+      >
+        {speedTesting ? '测速中…' : '测速'}
+      </button>
+      {speedResult && (
+        <span className={`tool-version__result${speedResult.ok ? ' is-ok' : ' is-fail'}`}>
+          {speedResult.ok
+            ? `${speedResult.speed_mbps.toFixed(1)} MB/s`
+            : speedResult.error || '测速失败'}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function EightPlayersCard() {
-  const { eightPlayersInfo, fetchEightPlayers, installEightPlayers, uninstallEightPlayers, cancelEightPlayers } = useStore(
+  const {
+    eightPlayersInfo, fetchEightPlayers, installEightPlayers, uninstallEightPlayers, cancelEightPlayers,
+    fetchEightPlayersVersions, selectEightPlayersVersion, speedTestEightPlayers,
+  } = useStore(
     useShallow((s) => ({
       eightPlayersInfo: s.eightPlayersInfo,
       fetchEightPlayers: s.fetchEightPlayers,
       installEightPlayers: s.installEightPlayers,
       uninstallEightPlayers: s.uninstallEightPlayers,
       cancelEightPlayers: s.cancelEightPlayers,
+      fetchEightPlayersVersions: s.fetchEightPlayersVersions,
+      selectEightPlayersVersion: s.selectEightPlayersVersion,
+      speedTestEightPlayers: s.speedTestEightPlayers,
     })),
   );
 
   useEffect(() => {
     void fetchEightPlayers();
+    void fetchEightPlayersVersions();
     const id = window.setInterval(() => void fetchEightPlayers(), 1000);
     return () => window.clearInterval(id);
-  }, [fetchEightPlayers]);
+  }, [fetchEightPlayers, fetchEightPlayersVersions]);
 
   const info = eightPlayersInfo;
   const busy = !!info?.busy;
@@ -129,6 +192,14 @@ function EightPlayersCard() {
             <div className="tool-card__path" title={info?.sourcemod_dir || ''}>
               SourceMod：{smInstalled ? (smVersion ? `已安装 ${smVersion}` : '已安装') : '未安装'}
             </div>
+            <VersionSelect
+              versions={info?.versions || []}
+              selected={info?.selected_version || null}
+              onSelect={(v) => void selectEightPlayersVersion(v)}
+              speedTesting={!!info?.speed_testing}
+              speedResult={info?.speed_result || null}
+              onSpeedTest={() => void speedTestEightPlayers()}
+            />
           </>
         )}
 
@@ -187,22 +258,29 @@ function EightPlayersCard() {
 }
 
 function DxvkCard() {
-  const { dxvkInfo, fetchDxvk, installDxvk, uninstallDxvk, cancelDxvk } = useStore(
+  const {
+    dxvkInfo, fetchDxvk, installDxvk, uninstallDxvk, cancelDxvk,
+    fetchDxvkVersions, selectDxvkVersion, speedTestDxvk,
+  } = useStore(
     useShallow((s) => ({
       dxvkInfo: s.dxvkInfo,
       fetchDxvk: s.fetchDxvk,
       installDxvk: s.installDxvk,
       uninstallDxvk: s.uninstallDxvk,
       cancelDxvk: s.cancelDxvk,
+      fetchDxvkVersions: s.fetchDxvkVersions,
+      selectDxvkVersion: s.selectDxvkVersion,
+      speedTestDxvk: s.speedTestDxvk,
     })),
   );
 
   // 挂载时拉一次，之后 1s 轮询（后端状态是内存态，只有 busy 时才有变化，轮询开销极低）
   useEffect(() => {
     void fetchDxvk();
+    void fetchDxvkVersions();
     const id = window.setInterval(() => void fetchDxvk(), 1000);
     return () => window.clearInterval(id);
-  }, [fetchDxvk]);
+  }, [fetchDxvk, fetchDxvkVersions]);
 
   const info = dxvkInfo;
   const busy = !!info?.busy;
@@ -268,6 +346,15 @@ function DxvkCard() {
             {info?.bin_dir}
           </div>
         )}
+
+        <VersionSelect
+          versions={info?.versions || []}
+          selected={info?.selected_version || null}
+          onSelect={(v) => void selectDxvkVersion(v)}
+          speedTesting={!!info?.speed_testing}
+          speedResult={info?.speed_result || null}
+          onSpeedTest={() => void speedTestDxvk()}
+        />
 
         {busy && (
           <div className="tool-card__progress">
