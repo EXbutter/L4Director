@@ -663,6 +663,9 @@ export interface EightPlayersInfo {
   cfg_configured: boolean;
   sourcemod_installed: boolean;
   sourcemod_version: string | null;
+  l4dtoolz_installed: boolean;
+  l4dtoolz_version: string | null;
+  l4d2_rmc_installed: boolean;
   busy: boolean;
   phase: string;
   percent: number;

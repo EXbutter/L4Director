@@ -112,6 +112,45 @@ check_true('卸载后 metamod 目录消失', not (L4D2 / 'addons' / 'metamod').e
 check_true('卸载后 metamod.vdf 消失', not (L4D2 / 'addons' / 'metamod.vdf').exists())
 check('卸载后版本清空', ep.status()['sourcemod_version'], None)
 
+# ── 7. l4dtoolz 安装（离线，monkeypatch 下载 + 假 zip）────────────────────
+import zipfile as _zipfile
+import io as _io
+
+# 重建 sourcemod 目录（l4dtoolz 装进 addons/sourcemod/extensions）
+ADDONS.mkdir(parents=True, exist_ok=True)
+
+def _fake_download_url_to(url, dest):
+    # 假装下载 l4dtoolz zip，内容含 l4dtoolz.dll + l4dtoolz.vdf
+    buf = _io.BytesIO()
+    with _zipfile.ZipFile(buf, 'w') as zf:
+        zf.writestr('l4dtoolz.dll', b'L4DTOOLZ_DLL')
+        zf.writestr('l4dtoolz.so', b'L4DTOOLZ_SO')
+        zf.writestr('l4dtoolz.vdf', b'"Plugin"\n{\n\t"file"\t"addons/l4dtoolz"\n}\n')
+    dest.write_bytes(buf.getvalue())
+
+ep._download_url_to = _fake_download_url_to
+ep._install_l4dtoolz('2.5.1')
+check_true('l4dtoolz.dll 已装到 extensions', (ADDONS / 'sourcemod' / 'extensions' / 'l4dtoolz.dll').exists())
+check_true('l4dtoolz.vdf 已装到 addons 根', (ADDONS / 'l4dtoolz.vdf').exists())
+check('l4dtoolz 版本已记录', ep.status()['l4dtoolz_version'], '2.5.1')
+
+# ── 8. l4d2_rmc 安装（离线，monkeypatch 下载）────────────────────────────
+def _fake_rmc_download(url, dest):
+    dest.write_bytes(b'SMX_CONTENT')
+
+ep._download_url_to = _fake_rmc_download
+ep._install_l4d2_rmc()
+check_true('l4d2_rmc.smx 已装', (ADDONS / 'sourcemod' / 'plugins' / 'l4d2_rmc.smx').exists())
+check_true('l4d2_unreservelobby.smx 已装', (ADDONS / 'sourcemod' / 'plugins' / 'l4d2_unreservelobby.smx').exists())
+
+# ── 9. 卸载 l4dtoolz / l4d2_rmc ──────────────────────────────────────────
+ep._uninstall_l4dtoolz()
+ep._uninstall_l4d2_rmc()
+check_true('卸载后 l4dtoolz.dll 消失', not (ADDONS / 'sourcemod' / 'extensions' / 'l4dtoolz.dll').exists())
+check_true('卸载后 l4dtoolz.vdf 消失', not (ADDONS / 'l4dtoolz.vdf').exists())
+check_true('卸载后 l4d2_rmc.smx 消失', not (ADDONS / 'sourcemod' / 'plugins' / 'l4d2_rmc.smx').exists())
+check_true('卸载后 l4d2_unreservelobby.smx 消失', not (ADDONS / 'sourcemod' / 'plugins' / 'l4d2_unreservelobby.smx').exists())
+
 # ── 汇总 ─────────────────────────────────────────────────────────────────
 passed = sum(1 for ok, _ in results if ok)
 total = len(results)

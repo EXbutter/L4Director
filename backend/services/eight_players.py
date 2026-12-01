@@ -43,9 +43,13 @@ from services.workshop_downloader import (
 from services import github_tools
 
 WORKSHOP_ID = "2539311505"
-# 我们负责写入 autoexec.cfg 的配置命令（8 人房间 + 允许大厅外连入）
+# 我们负责写入 autoexec.cfg 的配置命令（8 人房间 + 允许大厅外连入）。
+# l4dtoolz 提供 sv_setmax（最大客户端数）、sv_force_unreserved（禁止大厅匹配，
+# 自动把 sv_allow_lobby_connect_only 置 0）、sv_maxplayers（最大玩家数）。
 CFG_LINES = [
     "sv_allow_lobby_connect_only 0",
+    "sv_force_unreserved 1",
+    "sv_setmax 8",
     "sv_maxplayers 8",
     "sv_visiblemaxplayers 8",
     "sv_consistency 0",
@@ -60,6 +64,11 @@ _MAX_DOWNLOAD_BYTES = 500 * 1024 * 1024
 # SourceMod：GitHub Releases API，默认取最新稳定版
 SOURCEMOD_REPO = "alliedmodders/sourcemod"
 SOURCEMOD_VERSION_KEY = "sourcemod_version"
+# l4dtoolz：解锁最大玩家数/大厅限制的 SourceMod 扩展（作者 lakwsh）
+L4DTOOLZ_REPO = "lakwsh/l4dtoolz"
+L4DTOOLZ_VERSION = "2.5.1"
+# l4d2_rmc：多人插件 + 自动大厅插件（仓库根目录直接有预编译 .smx，无 release）
+L4D2_RMC_RAW_BASE = "https://raw.githubusercontent.com/lakwsh/l4d2_rmc/main"
 # 版本列表缓存
 _sm_versions_cache: dict = {"at": 0.0, "data": []}
 _SM_VERSIONS_TTL = 300.0
@@ -72,6 +81,9 @@ class _State:
         self.cfg_configured = False  # autoexec.cfg 是否已写入我们的配置
         self.sourcemod_installed = False
         self.sourcemod_version: Optional[str] = None
+        self.l4dtoolz_installed = False
+        self.l4dtoolz_version: Optional[str] = None
+        self.l4d2_rmc_installed = False
         self.busy = False
         self.error: Optional[str] = None
         self.phase = "idle"          # idle / fetch / download / install / config / done / error
@@ -92,6 +104,9 @@ class _State:
                 "cfg_configured": self.cfg_configured,
                 "sourcemod_installed": self.sourcemod_installed,
                 "sourcemod_version": self.sourcemod_version,
+                "l4dtoolz_installed": self.l4dtoolz_installed,
+                "l4dtoolz_version": self.l4dtoolz_version,
+                "l4d2_rmc_installed": self.l4d2_rmc_installed,
                 "busy": self.busy,
                 "phase": self.phase,
                 "percent": self.percent,
@@ -228,6 +243,23 @@ def _refresh():
         _state.set(sourcemod_version=v if isinstance(v, str) else None)
     except Exception:
         _state.set(sourcemod_version=None)
+
+    # l4dtoolz：扩展 DLL + vdf 是否已装
+    a = addons_dir()
+    l4dtoolz_dll = a / "sourcemod" / "extensions" / "l4dtoolz.dll" if a else None
+    l4dtoolz_vdf = a / "l4dtoolz.vdf" if a else None
+    _state.set(l4dtoolz_installed=bool(l4dtoolz_dll and l4dtoolz_dll.exists() and l4dtoolz_vdf and l4dtoolz_vdf.exists()))
+    try:
+        from services.data_store import get_setting
+        _state.set(l4dtoolz_version=get_setting("l4dtoolz_version", None))
+    except Exception:
+        _state.set(l4dtoolz_version=None)
+
+    # l4d2_rmc + l4d2_unreservelobby 插件
+    plugins_dir = a / "sourcemod" / "plugins" if a else None
+    rmc = plugins_dir / "l4d2_rmc.smx" if plugins_dir else None
+    unres = plugins_dir / "l4d2_unreservelobby.smx" if plugins_dir else None
+    _state.set(l4d2_rmc_installed=bool(rmc and rmc.exists() and unres and unres.exists()))
 
 
 # ── 下载 ──────────────────────────────────────────────────────────────────
@@ -579,6 +611,150 @@ def _uninstall_sourcemod() -> None:
         pass
 
 
+# ── l4dtoolz / l4d2_rmc：解锁人数上限的扩展与插件 ─────────────────────────
+def _download_url_to(url: str, dest: Path) -> None:
+    """通用小文件下载（走系统网络，带进度）。"""
+    _state.set(phase="download")
+    req = urllib.request.Request(url, headers={"User-Agent": "L4Director/1.0"})
+    with urllib.request.urlopen(req, timeout=_CONNECT_TIMEOUT) as resp:
+        total = int(resp.headers.get("Content-Length") or 0)
+        _state.set(total=total)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_suffix(dest.suffix + ".part")
+        received = 0
+        with open(tmp, "wb") as fh:
+            while True:
+                if _state.cancel.is_set():
+                    raise _Cancelled()
+                chunk = resp.read(1024 * 256)
+                if not chunk:
+                    break
+                fh.write(chunk)
+                received += len(chunk)
+                if received > _MAX_DOWNLOAD_BYTES:
+                    raise RuntimeError("下载体积异常，已中止")
+                _state.set(downloaded=received, percent=(received / total * 100) if total else -1.0)
+        tmp.replace(dest)
+
+
+def _install_l4dtoolz(version: str) -> None:
+    """下载 l4dtoolz release zip，解压 l4dtoolz.dll → extensions、l4dtoolz.vdf → addons。"""
+    _state.set(phase="install")
+    a = addons_dir()
+    if not a:
+        raise RuntimeError("找不到 addons 目录")
+
+    # 找 release 资产（最新稳定版，默认 2.5.1）
+    meta = _l4dtoolz_version_meta(version)
+    import tempfile
+    tmpdir = Path(tempfile.mkdtemp(prefix="l4d2-l4dtoolz-"))
+    try:
+        archive = tmpdir / "l4dtoolz.zip"
+        _download_url_to(meta["url"], archive)
+        with zipfile.ZipFile(archive, "r") as zf:
+            # Windows 用 .dll；.so 是 Linux 用，忽略
+            dll = next((n for n in zf.namelist() if n.lower().endswith('l4dtoolz.dll')), None)
+            vdf = next((n for n in zf.namelist() if n.lower() == 'l4dtoolz.vdf'), None)
+            if not dll or not vdf:
+                raise RuntimeError("l4dtoolz 压缩包里缺少 l4dtoolz.dll 或 l4dtoolz.vdf")
+            ext_dir = a / "sourcemod" / "extensions"
+            ext_dir.mkdir(parents=True, exist_ok=True)
+            dll_target = ext_dir / "l4dtoolz.dll"
+            if dll_target.exists():
+                _backup_file(dll_target)
+            with zf.open(dll) as src, open(dll_target, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+            vdf_target = a / "l4dtoolz.vdf"
+            if vdf_target.exists():
+                _backup_file(vdf_target)
+            with zf.open(vdf) as src, open(vdf_target, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+    try:
+        from services.data_store import set_setting
+        set_setting("l4dtoolz_version", version)
+    except Exception:
+        pass
+    _state.set(l4dtoolz_installed=True, l4dtoolz_version=version)
+
+
+def _install_l4d2_rmc() -> None:
+    """下载 l4d2_rmc.smx + l4d2_unreservelobby.smx → addons/sourcemod/plugins/。"""
+    _state.set(phase="install")
+    a = addons_dir()
+    if not a:
+        raise RuntimeError("找不到 addons 目录")
+    plugins_dir = a / "sourcemod" / "plugins"
+    plugins_dir.mkdir(parents=True, exist_ok=True)
+    for fname in ("l4d2_rmc.smx", "l4d2_unreservelobby.smx"):
+        url = f"{L4D2_RMC_RAW_BASE}/{fname}"
+        target = plugins_dir / fname
+        if target.exists():
+            _backup_file(target)
+        _download_url_to(url, target)
+    _state.set(l4d2_rmc_installed=True)
+
+
+def _l4dtoolz_version_meta(version: str) -> dict:
+    """返回 l4dtoolz 指定版本的下载 URL（默认最新稳定版 2.5.1）。"""
+    try:
+        releases = github_tools.list_releases(L4DTOOLZ_REPO, max_items=5)
+        for r in releases:
+            if r["version"] == version or r["tag"] == version:
+                # 挑主版本 zip（-main.zip 或第一个 zip）
+                asset = None
+                for a in r["assets"]:
+                    if a["name"].lower().endswith(".zip") and ("main" in a["name"].lower()):
+                        asset = a
+                        break
+                if not asset:
+                    asset = next((a for a in r["assets"] if a["name"].lower().endswith(".zip")), None)
+                if asset:
+                    return {"tag": r["tag"], "url": asset["url"]}
+        # 兜底：直接拼标准 URL
+        return {
+            "tag": version,
+            "url": f"https://github.com/{L4DTOOLZ_REPO}/releases/download/{version}/l4dtoolz-{version}-main.zip",
+        }
+    except Exception:
+        return {
+            "tag": version,
+            "url": f"https://github.com/{L4DTOOLZ_REPO}/releases/download/{version}/l4dtoolz-{version}-main.zip",
+        }
+
+
+def _uninstall_l4dtoolz() -> None:
+    a = addons_dir()
+    if not a:
+        return
+    for rel in ("sourcemod/extensions/l4dtoolz.dll", "l4dtoolz.vdf"):
+        p = a / rel
+        try:
+            if p.exists():
+                _backup_file(p)
+                p.unlink()
+        except Exception as e:
+            print(f"[8P] 卸载 {rel} 失败：{e}")
+    _state.set(l4dtoolz_installed=False, l4dtoolz_version=None)
+
+
+def _uninstall_l4d2_rmc() -> None:
+    a = addons_dir()
+    if not a:
+        return
+    for fname in ("l4d2_rmc.smx", "l4d2_unreservelobby.smx"):
+        p = a / "sourcemod" / "plugins" / fname
+        try:
+            if p.exists():
+                _backup_file(p)
+                p.unlink()
+        except Exception as e:
+            print(f"[8P] 卸载 {fname} 失败：{e}")
+    _state.set(l4d2_rmc_installed=False)
+
+
 # ── 安装 / 卸载 ──────────────────────────────────────────────────────────
 def start_install() -> dict:
     with _state.lock:
@@ -616,7 +792,13 @@ def _install_worker(vpk: Path):
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
 
-        # 3) 写入配置
+        # 3) 下载并安装 l4dtoolz（解锁人数上限的扩展）
+        _install_l4dtoolz(L4DTOOLZ_VERSION)
+
+        # 4) 下载并安装 l4d2_rmc + l4d2_unreservelobby（多人 + 自动大厅插件）
+        _install_l4d2_rmc()
+
+        # 5) 写入配置
         cfg = autoexec_path()
         if not cfg:
             raise RuntimeError("找不到游戏 cfg 目录")
@@ -645,6 +827,9 @@ def start_uninstall() -> dict:
             if vpk and vpk.exists():
                 _backup_file(vpk)
                 vpk.unlink()
+            # 移除 l4dtoolz / l4d2_rmc（在删 sourcemod 目录之前先删，因为它们在里面）
+            _uninstall_l4dtoolz()
+            _uninstall_l4d2_rmc()
             # 移除 SourceMod
             _uninstall_sourcemod()
             # 移除 autoexec.cfg 里的标记区块
