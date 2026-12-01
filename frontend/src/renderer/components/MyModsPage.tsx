@@ -609,7 +609,11 @@ export function MyModsPage() {
   const orderListRef = useRef<HTMLUListElement | null>(null);
   const orderDrawerRef = useRef<HTMLDivElement | null>(null);
   /** 每个条目的 DOM 节点（FLIP 动画 + 命中检测用） */
-  const orderItemRefs = useRef<Map<number, HTMLLIElement>>(new Map());
+  /** 每个条目的 DOM 节点，按 **key** 索引（不是索引：重排后索引会指向别的行，
+      按索引存会让 FLIP 拿到错位的旧位置，动画看起来就是瞬间跳变） */
+  const orderItemRefs = useRef<Map<string, HTMLLIElement>>(new Map());
+  /** 下一次 orderList 更新后是否要跑 FLIP 动画 */
+  const flipPendingRef = useRef(false);
   /** 拖拽开始时按下点相对行左上角的偏移（浮层保持这个偏移才不会跳位） */
   const dragGrabRef = useRef({ dx: 0, dy: 0 });
   /** 拖拽开始时的原始顺序（拖出回弹用） */
@@ -1508,12 +1512,13 @@ export function MyModsPage() {
    * 让「其他行自动补齐」是滑过去而不是瞬间跳过去。
    */
   const animateOrderReflow = useCallback(() => {
-    const nodes = orderItemRefs.current;
-    nodes.forEach((node) => {
+    orderItemRefs.current.forEach((node) => {
       if (!node || node.dataset.flipTop === undefined) return;
       const prevTop = parseFloat(node.dataset.flipTop);
       const nextTop = node.getBoundingClientRect().top;
       const delta = prevTop - nextTop;
+      // 清掉记录，避免下一次动画用到过期位置
+      delete node.dataset.flipTop;
       if (Math.abs(delta) < 1) return;
       // 先瞬间位移到旧位置，再过渡回自然位置
       node.style.transition = 'none';
@@ -1531,6 +1536,19 @@ export function MyModsPage() {
       if (node) node.dataset.flipTop = String(node.getBoundingClientRect().top);
     });
   }, []);
+
+  /**
+   * 重排后跑 FLIP。
+   *
+   * 必须放在 useLayoutEffect（绘制前）而不是 requestAnimationFrame / setTimeout：
+   * 浏览器可能在 rAF 之前就把新位置画出来了，那一帧就是「瞬间跳过去」。
+   * 这里用「标记 → 布局阶段消费」的方式，保证每次 state 更新后都能补上动画。
+   */
+  useLayoutEffect(() => {
+    if (!flipPendingRef.current) return;
+    flipPendingRef.current = false;
+    animateOrderReflow();
+  }, [orderList, animateOrderReflow]);
 
   const handleOrderPointerMove = useCallback((e: PointerEvent) => {
     const st = orderDragRef.current;
@@ -1575,10 +1593,10 @@ export function MyModsPage() {
       moveOrderTo(st.from, over);
       st.from = over;
       setDragFrom(over);
-      // DOM 更新后再做 FLIP 收尾
-      requestAnimationFrame(() => animateOrderReflow());
+      // 标记「下次 DOM 更新后要跑 FLIP」，由 useLayoutEffect 在绘制前收尾
+      flipPendingRef.current = true;
     }
-  }, [moveOrderTo, resolveOrderIndexAt, startAutoScroll, stopAutoScroll, snapshotOrderTops, animateOrderReflow]);
+  }, [moveOrderTo, resolveOrderIndexAt, startAutoScroll, stopAutoScroll, snapshotOrderTops]);
 
   const finishOrderDrag = useCallback(() => {
     const st = orderDragRef.current;
@@ -1586,10 +1604,10 @@ export function MyModsPage() {
     if (st?.started && dragStartListRef.current && dragOutside) {
       snapshotOrderTops();
       setOrderList(dragStartListRef.current);
-      requestAnimationFrame(() => animateOrderReflow());
+      flipPendingRef.current = true;
     }
     endOrderDrag();
-  }, [dragOutside, endOrderDrag, snapshotOrderTops, animateOrderReflow]);
+  }, [dragOutside, endOrderDrag, snapshotOrderTops]);
 
   // 指针在窗口任意位置移动都要跟：监听挂到 window，松手即结束
   useEffect(() => {
@@ -1611,7 +1629,7 @@ export function MyModsPage() {
   const beginOrderDrag = useCallback((index: number, e: React.PointerEvent) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    const node = orderItemRefs.current.get(index);
+    const node = orderItemRefs.current.get(orderList[index]?.key || '');
     const rect = node?.getBoundingClientRect();
     orderDragRef.current = { from: index, pointerId: e.pointerId, started: true };
     dragStartListRef.current = orderList.map((it) => ({ ...it }));
@@ -2179,8 +2197,8 @@ export function MyModsPage() {
                         key={key}
                         className={cls}
                         ref={(el) => {
-                          if (el) orderItemRefs.current.set(i, el);
-                          else orderItemRefs.current.delete(i);
+                          if (el) orderItemRefs.current.set(key, el);
+                          else orderItemRefs.current.delete(key);
                         }}
                         onPointerDown={(e) => {
                           // 只在把手/空白处按下才拖，避免影响输入框和按钮
