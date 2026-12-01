@@ -70,7 +70,7 @@ export function CoverageBoard({ onFillGaps }: { onFillGaps: (families: string[])
         </span>
 
         {open && (
-          <>
+          <div className="cov-board__meta">
             <div className="cov-board__bars">
               {families.map((f) => (
                 <span className="cov-board__fam" key={f.key} title={`${f.key} ${f.covered}/${f.total}`}>
@@ -98,7 +98,7 @@ export function CoverageBoard({ onFillGaps }: { onFillGaps: (families: string[])
                 补齐缺口 <b>{gapCount}</b>
               </button>
             )}
-          </>
+          </div>
         )}
 
         <span className="cov-board__spacer" />
