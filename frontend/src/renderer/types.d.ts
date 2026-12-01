@@ -84,6 +84,12 @@ interface Window {
       error?: string;
     }>;
     onBackendInfo: (callback: (info: { port: number }) => void) => void;
+    /** 导出整合包 ZIP：主进程弹「另存为」并边收边写盘（不把整个 ZIP 读进内存） */
+    exportPackZip?: (packName: string, modNames: string[]) => Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }>;
+    /** 监听整合包导出进度（percent 为 -1 表示总量未知）；返回解绑函数 */
+    onPackExportProgress?: (
+      callback: (p: { received: number; total: number; percent: number }) => void,
+    ) => () => void;
     /** 主动查询后端实际端口（push 通知可能在挂载前就发出去了） */
     getBackendPort: () => Promise<number>;
     exportLogs: () => Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }>;

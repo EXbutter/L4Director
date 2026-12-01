@@ -79,6 +79,10 @@ interface ElectronAPI {
   pickPackZip: () => Promise<{ canceled: boolean; path?: string }>;
   /** 导入整合包 ZIP：主进程解压+落盘，返回导入结果与建包成员 */
   importPackZip: (zipPath: string, addonsPath: string) => Promise<PackImportZipResult>;
+  /** 导出整合包 ZIP：主进程弹「另存为」并边收边写盘（不再把整个 ZIP 读进渲染层内存） */
+  exportPackZip: (packName: string, modNames: string[]) => Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }>;
+  /** 监听导出进度（received / total 字节、percent 0~100，-1 表示总量未知）；返回解绑函数 */
+  onPackExportProgress: (callback: (p: { received: number; total: number; percent: number }) => void) => () => void;
   onBackendReady: (callback: () => void) => void;
   onBackendInfo: (callback: (info: { port: number }) => void) => void;
   /** 主动查询后端实际端口（避免 push 通知在挂载前丢失） */
@@ -139,6 +143,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   pickPackZip: () => ipcRenderer.invoke('packs:pickZip'),
   importPackZip: (zipPath: string, addonsPath: string) =>
     ipcRenderer.invoke('packs:importZip', zipPath, addonsPath),
+  exportPackZip: (packName: string, modNames: string[]) =>
+    ipcRenderer.invoke('packs:exportZip', packName, modNames),
+  onPackExportProgress: (callback: (p: { received: number; total: number; percent: number }) => void) => {
+    const handler = (_event: unknown, p: { received: number; total: number; percent: number }) => callback(p);
+    ipcRenderer.on('packs:exportProgress', handler);
+    // 返回解绑函数：页面多次导出时不会叠加监听器
+    return () => {
+      ipcRenderer.removeListener('packs:exportProgress', handler);
+    };
+  },
   // 监听后端就绪事件
   onBackendReady: (callback: () => void) => {
     ipcRenderer.on('backend:ready', () => callback());

@@ -143,7 +143,10 @@ def export_pack(data: dict):
         # 以前是 io.BytesIO + zf.writestr(name, f.read()) —— 每个 VPK 整个读进内存，
         # 一个 3GB 的整合包峰值要 6GB（原文件 + zip 各一份），Electron 直接 OOM。
         with tempfile.SpooledTemporaryFile(max_size=64 * 1024 * 1024) as spool:
-            with zipfile.ZipFile(spool, 'w', zipfile.ZIP_DEFLATED) as zf:
+            # ZIP_STORED（不压缩）：VPK 本身就是压缩过的二进制包，再 deflate 一遍
+            # 几乎压不下去（实测省不到 1%），却要多花几十秒 CPU —— 导出慢的主因。
+            # 打包/传输体积基本不变，导出速度接近磁盘读取上限。
+            with zipfile.ZipFile(spool, 'w', zipfile.ZIP_STORED, allowZip64=True) as zf:
                 # Write name mapping
                 zf.writestr('_name_map.json', json.dumps(name_map, ensure_ascii=False, indent=2))
 
@@ -171,7 +174,10 @@ def export_pack(data: dict):
                 yield chunk
     
     encoded_filename = urllib.parse.quote(f"{pack_name}.zip", safe='')
-    
+    total_bytes = sum(p.stat().st_size for p in files_to_add) + sum(
+        p.stat().st_size for p in companion_thumbs
+    )
+
     return StreamingResponse(
         stream_zip(),
         media_type="application/zip",
@@ -180,6 +186,8 @@ def export_pack(data: dict):
             "X-Export-Files-Added": str(len(files_to_add)),
             "X-Export-Files-Missing": json.dumps(files_missing),
             "X-Export-Thumbnails": str(len(companion_thumbs)),
+            # 原始文件总字节数：主进程据此算导出进度（ZIP_STORED 下与实际传输量接近）
+            "X-Export-Total-Bytes": str(total_bytes),
         }
     )
 

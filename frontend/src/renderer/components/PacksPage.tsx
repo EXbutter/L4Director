@@ -218,6 +218,10 @@ export function PacksPage() {
   const [saveSnapshot, setSaveSnapshot] = useState(true);
   // 导入整合包 ZIP 执行中
   const [importingZip, setImportingZip] = useState(false);
+  /** 导出整合包进行中（主进程流式写盘，可能持续较久） */
+  const [exporting, setExporting] = useState(false);
+  /** 导出进度：percent = -1 表示总大小未知（显示不确定进度） */
+  const [exportProgress, setExportProgress] = useState<{ percent: number; received: number } | null>(null);
   // 描述草稿（详情页 inline 编辑，失焦保存）
   const [descDraft, setDescDraft] = useState('');
   // 冲突详情弹窗
@@ -516,14 +520,26 @@ export function PacksPage() {
   }, [mods, selectedPack, addModsSearch, getModDisplayName]);
 
   const handleExport = useCallback(async () => {
-    if (!selectedPack) return;
+    if (!selectedPack || exporting) return;
+    const api = (window as any).electronAPI;
+    // 订阅主进程推送的导出进度；导出结束（成功/失败/取消）都要解绑，避免监听器叠加
+    const off = api?.onPackExportProgress?.((p: { percent: number; received: number }) => {
+      setExportProgress({ percent: p.percent, received: p.received });
+    });
+    setExporting(true);
+    setExportProgress({ percent: 0, received: 0 });
     try {
-      await exportPackAsZip(selectedPack.id);
+      const done = await exportPackAsZip(selectedPack.id);
+      if (done) showToast('整合包已导出', 'success');
+      // done === false 表示用户在「另存为」里取消了，不打扰
     } catch (e: any) {
-      // 统一走全局 Toast（右上角），不再另写居中固定横幅
       showToast(e?.message || '导出失败', 'error');
+    } finally {
+      setExporting(false);
+      setExportProgress(null);
+      if (typeof off === 'function') off();
     }
-  }, [selectedPack, exportPackAsZip]);
+  }, [selectedPack, exportPackAsZip, exporting]);
 
   // 描述草稿：切换整合包时重置（仅在 id 变化时同步，避免保存后光标跳）
   useEffect(() => {
@@ -814,10 +830,20 @@ export function PacksPage() {
                     <path d="M12 5v14M5 12h14" />
                   </svg>
                 </button>
-                <button type="button" className="packs-iconbtn" title="导出 ZIP" onClick={handleExport}>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" />
-                  </svg>
+                <button
+                  type="button"
+                  className="packs-iconbtn"
+                  title={exporting ? '正在导出…' : '导出 ZIP'}
+                  onClick={handleExport}
+                  disabled={exporting}
+                >
+                  {exporting ? (
+                    <span className="packs-export-spin" />
+                  ) : (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" />
+                    </svg>
+                  )}
                 </button>
                 <div className="packs-seg">
                   <button
@@ -840,6 +866,31 @@ export function PacksPage() {
               </div>
             </div>
           </div>
+
+          {exporting && (
+            <div className="pack-export-bar">
+              <span className="pack-export-bar__spin" />
+              <span className="pack-export-bar__text">
+                正在导出整合包…
+                {exportProgress && exportProgress.percent >= 0
+                  ? ` ${exportProgress.percent}%`
+                  : exportProgress
+                    ? ` 已导出 ${(exportProgress.received / 1024 / 1024).toFixed(0)} MB`
+                    : ''}
+              </span>
+              <span className="pack-export-bar__track">
+                <span
+                  className={`pack-export-bar__fill${exportProgress && exportProgress.percent < 0 ? ' is-indeterminate' : ''}`}
+                  style={
+                    exportProgress && exportProgress.percent >= 0
+                      ? { width: `${Math.max(2, exportProgress.percent)}%` }
+                      : undefined
+                  }
+                />
+              </span>
+              <span className="pack-export-bar__hint">大整合包需要一些时间，完成前请勿关闭软件</span>
+            </div>
+          )}
 
           {missingMembers.length > 0 && (
             <div className="pack-warn-bar">

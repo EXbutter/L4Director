@@ -563,7 +563,7 @@ interface AppState {
    * 游戏没运行时，下次启动游戏就是最新状态。
    */
   applyModPrefsToGame: () => Promise<void>;
-  exportPackAsZip: (packId: string) => Promise<void>;
+  exportPackAsZip: (packId: string) => Promise<boolean>;
   fetchPacks: () => Promise<void>;
   renameModDisplayName: (modName: string, newDisplayName: string) => void;
   getModDisplayName: (modName: string) => string | null;
@@ -2869,6 +2869,18 @@ export const useStore = create<AppState>((set, get) => ({
       throw new Error('整合包中没有 Mod');
     }
 
+    // 走主进程：弹「另存为」→ 流式接收 → 边收边写盘 → 实时上报进度。
+    // 旧实现是渲染层 res.blob() 把整个 ZIP 吃进内存再触发浏览器下载：
+    // 几 GB 的整合包会长时间无任何反馈（用户以为卡死），内存也扛不住。
+    const api = (window as any).electronAPI;
+    if (api?.exportPackZip) {
+      const result = await api.exportPackZip(pack.name, pack.modNames);
+      if (result?.canceled) return false;
+      if (!result?.ok) throw new Error(result?.error || '导出失败');
+      return true;
+    }
+
+    // 浏览器里调试（没有 Electron 桥）时的兜底：仍是旧的 blob 方式
     const res = await fetch(`${API_BASE}/api/packs/export`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2890,7 +2902,6 @@ export const useStore = create<AppState>((set, get) => ({
       throw new Error(detail);
     }
 
-    // Download the zip file
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -2900,6 +2911,7 @@ export const useStore = create<AppState>((set, get) => ({
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+    return true;
   },
 
   // ── 创意工坊更新 ──────────────────────────────────────────────

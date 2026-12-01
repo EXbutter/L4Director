@@ -6,6 +6,7 @@ import { spawn, ChildProcess } from 'child_process';
 import { createZip, ZipEntry } from './zip';
 import { importDroppedVpks } from './vpkImport';
 import { importPackZip } from './packImport';
+import { exportPackToFile } from './packExport';
 import { initUpdater, getUpdateState, getUpdaterLogPath } from './updater';
 import { computeInitialWindow, effectiveMinSize, type SavedBounds, type WorkArea } from './windowBounds';
 
@@ -860,6 +861,57 @@ ipcMain.handle('addonlist:saveFile', async (_event, contentBase64: string, defau
     return { ok: false, error: String(e) };
   }
 });
+// =====================================================================================
+
+// 导出整合包：主进程弹「另存为」→ 从后端流式拉取 → 边收边写盘，并把进度推给界面。
+// 渲染层只传 packName / modNames，不再把整个 ZIP 收进内存（旧做法几 GB 会卡死且无提示）。
+ipcMain.handle('packs:exportZip', async (_event, packName: string, modNames: string[]) => {
+  if (!mainWindow) return { ok: false, canceled: true };
+  const name = String(packName || '整合包');
+  if (!Array.isArray(modNames) || modNames.length === 0) {
+    return { ok: false, error: '整合包中没有 Mod' };
+  }
+
+  let downloads = '';
+  try {
+    downloads = app.getPath('downloads');
+  } catch {
+    downloads = app.getPath('documents');
+  }
+  const safeName = name.replace(/[\\/:*?"<>|]/g, '_').trim() || '整合包';
+
+  const pick = await dialog.showSaveDialog(mainWindow, {
+    title: '导出整合包',
+    defaultPath: path.join(downloads, `${safeName}.zip`),
+    filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }],
+  });
+  if (pick.canceled || !pick.filePath) return { ok: false, canceled: true };
+
+  const sendProgress = (payload: { received: number; total: number; percent: number }) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('packs:exportProgress', payload);
+    }
+  };
+
+  console.log(`[PackExport] Start: ${name} (${modNames.length} mods) -> ${pick.filePath}`);
+  sendProgress({ received: 0, total: 0, percent: 0 });
+
+  const result = await exportPackToFile({
+    port: activeBackendPort,
+    packName: name,
+    modNames,
+    targetPath: pick.filePath,
+    onProgress: sendProgress,
+  });
+
+  if (result.ok) {
+    console.log(`[PackExport] Done: ${pick.filePath}`);
+  } else {
+    console.error(`[PackExport] Failed: ${result.error}`);
+  }
+  return result;
+});
+
 // =====================================================================================
 
 // 供渲染进程在“无法连接后端”时手动请求重启后端（例如杀毒软件首启拦截后再次尝试）
