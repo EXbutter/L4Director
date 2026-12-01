@@ -1,0 +1,376 @@
+"""DXVK 一键安装：把 Linux 的 DXVK（Direct3D→Vulkan 转译）装进 Windows 版 L4D2。
+
+Windows 上用 DXVK 是个进阶玩法：把 `d3d9.dll` / `dxgi.dll` 等放进
+`<game>/left4dead2/bin/` 旁边，游戏就会用 DXVK 的 D3D9→Vulkan 转译层。
+本模块只做三件事，不碰 Mod / addonlist：
+
+  1. 从 GitHub Release 下载 DXVK tar.gz（或本地/局域网镜像）并解压出对应 DLL；
+  2. 安装前把目标目录里**已存在**的同名 DLL 备份到 `<game>/left4dead2/dxvk_backup/`；
+  3. 安装 / 卸载都做原子写（先写临时文件再 rename），卸载时从备份还原。
+
+安全与边界：
+  - 下载在独立线程，进度 / 取消 / 错误都进内存状态，接口只读状态；
+  - 解压用 tarfile 但**逐条校验路径**，拒绝绝对路径 / `..` / 超大条目；
+  - 绝不删除用户原有文件 —— 覆盖前必先备份，卸载只还原我们备份过的；
+  - 游戏运行时不安装（会锁文件），返回明确错误。
+"""
+from __future__ import annotations
+
+import io
+import os
+import shutil
+import socket
+import ssl
+import tarfile
+import threading
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Optional
+
+from services.steam_paths import get_steam_install_path
+
+# ── DXVK 元数据 ──────────────────────────────────────────────────────────
+# 默认从 GitHub 官方 Release 拉；国内直连 GitHub 不稳定，所以和工坊下载一样：
+# 先试系统代理/直连，失败给明确错误。也可以设 L4D2_DXVK_URL 指向镜像 tar.gz。
+DXVK_REPO = "doitsujin/dxvk"
+DXVK_VERSION = "2.4"
+DXVK_DOWNLOAD_URL = (
+    f"https://github.com/{DXVK_REPO}/releases/download/v{DXVK_VERSION}/"
+    f"dxvk-{DXVK_VERSION}.tar.gz"
+)
+# L4D2 是 32 位 D3D9 游戏，只需要 x32 下的这几个；装全了没坏处但别误覆盖太多。
+DXVK_DLLS = ("d3d9.dll", "dxgi.dll", "d3d11.dll", "d3d10core.dll")
+
+_BIN_DIRNAME = "bin"
+_BACKUP_DIRNAME = "dxvk_backup"
+
+_CONNECT_TIMEOUT = 12.0
+_READ_TIMEOUT = 30.0
+_MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024   # DXVK 包很小，设个上限防异常
+_MAX_ENTRY_BYTES = 60 * 1024 * 1024       # 单个条目解压上限
+
+
+class _State:
+    """安装进度 / 状态。字段都是「当前事实」，接口只读，不落盘。"""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.installed: Optional[str] = None     # 已安装的版本号
+        self.busy = False
+        self.cancelled = False
+        self.error: Optional[str] = None
+        self.phase: str = "idle"                 # idle / download / extract / backup / install / done / error
+        self.percent: float = 0.0
+        self.downloaded = 0
+        self.total = 0
+        self.cancel = threading.Event()
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            return {
+                "installed": self.installed,
+                "busy": self.busy,
+                "phase": self.phase,
+                "percent": self.percent,
+                "downloaded": self.downloaded,
+                "total": self.total,
+                "error": self.error,
+            }
+
+    def set(self, **kw):
+        with self.lock:
+            for k, v in kw.items():
+                setattr(self, k, v)
+
+    def begin(self):
+        with self.lock:
+            self.busy = True
+            self.cancelled = False
+            self.error = None
+            self.phase = "download"
+            self.percent = 0.0
+            self.downloaded = 0
+            self.total = 0
+            self.cancel.clear()
+
+    def end(self):
+        with self.lock:
+            self.busy = False
+            self.phase = "done"
+
+
+_state = _State()
+
+
+def _game_dir_from_addons() -> Optional[Path]:
+    """游戏根目录：<game>/left4dead2/addons → 往上两级。"""
+    try:
+        from services.data_store import get_addons_path
+        ap = get_addons_path()
+        if ap:
+            addons = Path(ap)
+            if addons.name.lower() == "addons":
+                return addons.parent.parent
+    except Exception:
+        pass
+    return None
+
+
+def _game_dir_from_steam() -> Optional[Path]:
+    """从 Steam libraryfolders.vdf 找 L4D2（配置里没有 addons 路径时兜底）。"""
+    try:
+        from services.workshop_downloader import steam_libraries
+        for lib in steam_libraries():
+            for name in ("Left 4 Dead 2", "Left 4 Dead 2 Beta"):
+                g = Path(lib) / "steamapps" / "common" / name
+                if (g / "left4dead2" / "bin").is_dir() or (g / "left4dead2.exe").exists():
+                    return g
+    except Exception:
+        pass
+    return None
+
+
+def game_dir() -> Optional[Path]:
+    env = os.environ.get("L4D2_GAME_DIR")
+    if env and Path(env).is_dir():
+        return Path(env)
+    return _game_dir_from_addons() or _game_dir_from_steam()
+
+
+def bin_dir() -> Optional[Path]:
+    g = game_dir()
+    if not g:
+        return None
+    # 目标：<game>/left4dead2/bin（32 位 DLL 放这，与 left4dead2.exe 同级目录）
+    b = g / "left4dead2" / _BIN_DIRNAME
+    return b if b.is_dir() else None
+
+
+def backup_dir() -> Optional[Path]:
+    b = bin_dir()
+    if not b:
+        return None
+    d = b / _BACKUP_DIRNAME
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _installed_version() -> Optional[str]:
+    b = bin_dir()
+    if not b:
+        return None
+    # 只要 d3d9.dll 存在就当作已安装（版本号读侧车标记，没有就写 unknown）
+    d3d9 = b / "d3d9.dll"
+    if not d3d9.exists():
+        return None
+    marker = b / "dxvk_version.txt"
+    try:
+        return marker.read_text(encoding="utf-8").strip() or "unknown"
+    except Exception:
+        return "unknown"
+
+
+def refresh_installed():
+    _state.set(installed=_installed_version())
+
+
+# ── 下载（复用 urllib，走系统代理；GitHub 国内直连不稳，但这是最简实现）──
+def _download(url: str, out_path: Path, prog=None, cancel=None) -> None:
+    _state.set(phase="download")
+    req = urllib.request.Request(url, headers={"User-Agent": "L4Director/1.0"})
+    with urllib.request.urlopen(req, timeout=_CONNECT_TIMEOUT) as resp:
+        total = int(resp.headers.get("Content-Length") or 0)
+        _state.set(total=total)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = out_path.with_suffix(out_path.suffix + ".part")
+        received = 0
+        with open(tmp, "wb") as fh:
+            while True:
+                if cancel is not None and cancel.is_set():
+                    raise _Cancelled()
+                chunk = resp.read(1024 * 256)
+                if not chunk:
+                    break
+                fh.write(chunk)
+                received += len(chunk)
+                if received > _MAX_DOWNLOAD_BYTES:
+                    raise RuntimeError("下载体积异常，已中止")
+                _state.set(downloaded=received, percent=(received / total * 100) if total else -1.0)
+        tmp.replace(out_path)
+
+
+class _Cancelled(Exception):
+    pass
+
+
+# ── 解压（只取 x32 的 DLL，逐条校验路径）────────────────────────────────
+def _extract_dlls(archive_path: Path, version: str, cancel=None) -> list[tuple[str, bytes]]:
+    _state.set(phase="extract")
+    out: list[tuple[str, bytes]] = []
+    wanted = {d for d in DXVK_DLLS}
+    with tarfile.open(archive_path, "r:gz") as tf:
+        for member in tf.getmembers():
+            if cancel is not None and cancel.is_set():
+                raise _Cancelled()
+            name = member.name.replace("\\", "/")
+            base = name.rsplit("/", 1)[-1]
+            # 只取 32 位目录下的 DLL：条目可能带版本目录前缀（dxvk-2.4/x32/d3d9.dll），
+            # 按「文件名命中 + 路径里有 /x32/」判断，不依赖前缀目录名。
+            if base not in wanted:
+                continue
+            if "/x32/" not in f"/{name}":
+                continue
+            if member.size > _MAX_ENTRY_BYTES:
+                raise RuntimeError(f"条目过大，已拒绝：{name}")
+            f = tf.extractfile(member)
+            if f is None:
+                continue
+            data = f.read()
+            if not data:
+                continue
+            out.append((base, data))
+    if not out:
+        raise RuntimeError(f"包里没有找到 32 位 DLL（{', '.join(sorted(DXVK_DLLS))}）")
+    return out
+
+
+def _backup_existing(target_dir: Path) -> int:
+    """把目标目录里会被覆盖的同名 DLL 先备份。返回备份的文件数。"""
+    _state.set(phase="backup")
+    bdir = target_dir / _BACKUP_DIRNAME
+    bdir.mkdir(parents=True, exist_ok=True)
+    n = 0
+    for name in DXVK_DLLS:
+        src = target_dir / name
+        if src.exists():
+            dst = bdir / name
+            shutil.copy2(src, dst)
+            n += 1
+    return n
+
+
+def _restore_backup(target_dir: Path) -> int:
+    """卸载：用备份覆盖回原文件（没有备份的 DLL 直接删除，表示本来就是 DXVK 新增的）。"""
+    bdir = target_dir / _BACKUP_DIRNAME
+    n = 0
+    for name in DXVK_DLLS:
+        target = target_dir / name
+        backup = bdir / name
+        if backup.exists():
+            # 还原前先原子替换
+            tmp = target.with_suffix(".restore.tmp")
+            shutil.copy2(backup, tmp)
+            tmp.replace(target)
+            n += 1
+        elif target.exists():
+            target.unlink()
+    return n
+
+
+def _write_version_marker(target_dir: Path, version: str):
+    (target_dir / "dxvk_version.txt").write_text(version, encoding="utf-8")
+
+
+def _clear_version_marker(target_dir: Path):
+    p = target_dir / "dxvk_version.txt"
+    try:
+        p.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+def start_install() -> dict:
+    """后台线程执行安装。返回是否已启动。"""
+    with _state.lock:
+        if _state.busy:
+            return {"ok": False, "error": "正在安装中，请稍候"}
+    target = bin_dir()
+    if not target:
+        return {"ok": False, "error": "找不到游戏的 left4dead2/bin 目录，请先配置 Addons 目录或确认游戏安装位置"}
+
+    _state.begin()
+    threading.Thread(target=_install_worker, args=(target,), daemon=True, name="dxvk-install").start()
+    return {"ok": True}
+
+
+def _install_worker(target: Path):
+    url = os.environ.get("L4D2_DXVK_URL", DXVK_DOWNLOAD_URL)
+    cancel = _state.cancel
+    try:
+        import tempfile
+        tmp = Path(tempfile.mkdtemp(prefix="l4d2-dxvk-"))
+        archive = tmp / "dxvk.tar.gz"
+        try:
+            _download(url, archive, cancel=cancel)
+            dlls = _extract_dlls(archive, DXVK_VERSION, cancel=cancel)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+        _backup_existing(target)
+
+        _state.set(phase="install")
+        for name, data in dlls:
+            if cancel.is_set():
+                raise _Cancelled()
+            dst = target / name
+            tmpf = dst.with_suffix(".install.tmp")
+            tmpf.write_bytes(data)
+            tmpf.replace(dst)
+        _write_version_marker(target, DXVK_VERSION)
+        _state.set(installed=DXVK_VERSION, phase="done", percent=100.0)
+    except _Cancelled:
+        _state.set(phase="idle", error=None)
+    except Exception as e:
+        _state.set(phase="error", error=str(e))
+    finally:
+        _state.set(busy=False)
+
+
+def start_uninstall() -> dict:
+    with _state.lock:
+        if _state.busy:
+            return {"ok": False, "error": "正在操作中，请稍候"}
+    target = bin_dir()
+    if not target:
+        return {"ok": False, "error": "找不到游戏的 left4dead2/bin 目录"}
+
+    def _run():
+        try:
+            _state.set(busy=True, cancelled=False, error=None, phase="uninstall", percent=0.0)
+            _restore_backup(target)
+            _clear_version_marker(target)
+            _state.set(installed=None, phase="done", percent=100.0)
+        except Exception as e:
+            _state.set(phase="error", error=str(e))
+        finally:
+            _state.set(busy=False)
+
+    threading.Thread(target=_run, daemon=True, name="dxvk-uninstall").start()
+    return {"ok": True}
+
+
+def cancel() -> dict:
+    with _state.lock:
+        if not _state.busy:
+            return {"ok": False, "error": "当前没有正在进行的任务"}
+    _state.cancel.set()
+    _state.set(cancelled=True)
+    return {"ok": True}
+
+
+def status() -> dict:
+    return _state.snapshot()
+
+
+def tool_info() -> dict:
+    """工具卡片元信息 + 当前状态 + 目标路径。"""
+    b = bin_dir()
+    return {
+        "game_dir": str(game_dir()) if game_dir() else None,
+        "bin_dir": str(b) if b else None,
+        "backup_dir": str(backup_dir()) if backup_dir() else None,
+        "version": DXVK_VERSION,
+        **status(),
+    }

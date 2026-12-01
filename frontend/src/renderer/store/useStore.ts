@@ -10,7 +10,7 @@ import { applyUiFont, loadUiFontKey, saveUiFontKey } from '../utils/uiFont';
 import type { CoverageMap, RosterFamily } from '../utils/mix';
 import { DEFAULT_ACCENT, applyAccent, loadAccent, normalizeHex, saveAccent } from '../utils/themeColor';
 
-export type Page = 'home' | 'my-mods' | 'workshop' | 'download' | 'packs' | 'settings';
+export type Page = 'home' | 'my-mods' | 'workshop' | 'download' | 'packs' | 'settings' | 'tools';
 
 /**
  * 游戏进程状态：
@@ -591,6 +591,43 @@ interface AppState {
   fixIssue: (issue: DiagnoseIssue) => Promise<void>;
   /** 顺序处理所有 safety==='safe' 的修复项 */
   fixAllSafe: () => Promise<void>;
+  // ===== v1.4.0「工具 · DXVK」=====
+  dxvkInfo: DxvkInfo | null;
+  fetchDxvk: () => Promise<void>;
+  installDxvk: () => Promise<string | null>;
+  uninstallDxvk: () => Promise<string | null>;
+  cancelDxvk: () => Promise<void>;
+}
+
+// ===== v1.4.0「工具 · DXVK」=====
+
+export interface DxvkState {
+  installed: string | null;
+  busy: boolean;
+  phase: 'idle' | 'download' | 'extract' | 'backup' | 'install' | 'uninstall' | 'done' | 'error';
+  percent: number;
+  downloaded: number;
+  total: number;
+  error: string | null;
+}
+
+export interface DxvkInfo extends DxvkState {
+  game_dir: string | null;
+  bin_dir: string | null;
+  backup_dir: string | null;
+  version: string;
+}
+
+/**
+ * DXVK 工具动作：查询状态 / 安装 / 卸载 / 取消。
+ * 安装/卸载在后台线程执行，前端轮询 info() 直到 busy 变 false。
+ */
+export interface DxvkActions {
+  dxvkInfo: DxvkInfo | null;
+  fetchDxvk: () => Promise<void>;
+  installDxvk: () => Promise<string | null>;
+  uninstallDxvk: () => Promise<string | null>;
+  cancelDxvk: () => Promise<void>;
 }
 
 let API_BASE = 'http://127.0.0.1:8288';
@@ -991,6 +1028,7 @@ export const useStore = create<AppState>((set, get) => ({
   uiFontKey: loadUiFontKey(),
   diagnoseReport: null,
   diagnoseLoading: false,
+  dxvkInfo: null,
   
   exportLogs: async () => {
     // 1) 后端在线时优先走后端 API（含 mods 快照等更完整信息）
@@ -1903,6 +1941,56 @@ export const useStore = create<AppState>((set, get) => ({
     await get().runDiagnose();
     await get().fetchMods();
     showToast(`已处理 ${done} 个安全项`, 'success');
+  },
+
+  // ===== v1.4.0「工具 · DXVK」=====
+  fetchDxvk: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/tools/dxvk`);
+      if (!res.ok) return;
+      set({ dxvkInfo: (await res.json()) as DxvkInfo });
+    } catch {
+      /* 工具页轮询失败静默：下一轮会重试 */
+    }
+  },
+  installDxvk: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/tools/dxvk/install`, { method: 'POST' });
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        const msg = data?.detail || '安装失败';
+        showToast(msg, 'error');
+        return msg;
+      }
+      return null;
+    } catch (e) {
+      const msg = '无法连接到后端服务';
+      showToast(msg, 'error');
+      return msg;
+    }
+  },
+  uninstallDxvk: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/tools/dxvk/uninstall`, { method: 'POST' });
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        const msg = data?.detail || '卸载失败';
+        showToast(msg, 'error');
+        return msg;
+      }
+      return null;
+    } catch (e) {
+      const msg = '无法连接到后端服务';
+      showToast(msg, 'error');
+      return msg;
+    }
+  },
+  cancelDxvk: async () => {
+    try {
+      await fetch(`${API_BASE}/api/tools/dxvk/cancel`, { method: 'POST' });
+    } catch {
+      /* ignore */
+    }
   },
 
   fetchSettings: async () => {

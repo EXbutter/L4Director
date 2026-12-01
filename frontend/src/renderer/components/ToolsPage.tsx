@@ -1,0 +1,192 @@
+/**
+ * 工具页（v1.4.0）：第一个工具是「DXVK 一键安装」。
+ *
+ * 设计：工具以「卡片」形式排列，每个工具一张卡（标题 + 说明 + 状态 + 动作）。
+ * DXVK 安装/卸载在后端后台线程执行，前端 1s 轮询一次状态，busy 时显示进度条，
+ * 完成后根据 installed / error 刷新结论。
+ */
+import { useEffect, useMemo, useRef } from 'react';
+import { useShallow } from 'zustand/react/shallow';
+import { useStore } from '../store/useStore';
+import { showToast } from './Toast';
+import { confirmDialog } from './ConfirmDialog';
+import './ToolsPage.scss';
+
+const PHASE_LABEL: Record<string, string> = {
+  idle: '空闲',
+  download: '正在下载 DXVK…',
+  extract: '正在解压…',
+  backup: '正在备份原 DLL…',
+  install: '正在写入游戏目录…',
+  uninstall: '正在卸载…',
+  done: '完成',
+  error: '出错了',
+};
+
+function fmtBytes(n: number): string {
+  if (!n || n < 0) return '';
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function DxvkCard() {
+  const { dxvkInfo, fetchDxvk, installDxvk, uninstallDxvk, cancelDxvk } = useStore(
+    useShallow((s) => ({
+      dxvkInfo: s.dxvkInfo,
+      fetchDxvk: s.fetchDxvk,
+      installDxvk: s.installDxvk,
+      uninstallDxvk: s.uninstallDxvk,
+      cancelDxvk: s.cancelDxvk,
+    })),
+  );
+
+  // 挂载时拉一次，之后 1s 轮询（后端状态是内存态，只有 busy 时才有变化，轮询开销极低）
+  useEffect(() => {
+    void fetchDxvk();
+    const id = window.setInterval(() => void fetchDxvk(), 1000);
+    return () => window.clearInterval(id);
+  }, [fetchDxvk]);
+
+  const info = dxvkInfo;
+  const busy = !!info?.busy;
+  const installed = info?.installed;
+  const phase = info?.phase || 'idle';
+  const hasGame = !!info?.bin_dir;
+  const progress = info && info.percent >= 0 ? Math.min(100, info.percent) : null;
+
+  const handleInstall = async () => {
+    if (busy) return;
+    const ok = await confirmDialog({
+      title: '安装 DXVK',
+      tone: 'warning',
+      description: (
+        <>
+          会把 <strong>d3d9.dll / dxgi.dll</strong> 等放进 <code>{info?.bin_dir || 'left4dead2/bin'}</code>，
+          让 L4D2 用 D3D9→Vulkan 转译渲染。
+        </>
+      ),
+      note: '安装前会先备份同目录下已有的同名 DLL；卸载可还原。若游戏运行中请先退出。',
+      confirmText: '开始安装',
+    });
+    if (!ok) return;
+    const err = await installDxvk();
+    if (!err) void fetchDxvk();
+  };
+
+  const handleUninstall = async () => {
+    if (busy) return;
+    const ok = await confirmDialog({
+      title: '卸载 DXVK',
+      tone: 'warning',
+      description: '将删除 DXVK 的 DLL，并从备份还原游戏原有文件。',
+      confirmText: '卸载',
+    });
+    if (!ok) return;
+    const err = await uninstallDxvk();
+    if (!err) void fetchDxvk();
+  };
+
+  return (
+    <div className="tool-card">
+      <div className="tool-card__head">
+        <div className="tool-card__title">
+          <span className="tool-card__glyph">D</span>
+          <div>
+            <h3>DXVK</h3>
+            <p>Direct3D 9 → Vulkan 转译层（Linux 项目，Windows 上可选装）</p>
+          </div>
+        </div>
+        <span className={`tool-card__state${installed ? ' is-on' : ''}`}>
+          {busy ? '运行中' : installed ? `已安装 ${installed}` : '未安装'}
+        </span>
+      </div>
+
+      <div className="tool-card__body">
+        {!hasGame ? (
+          <div className="tool-card__hint tool-card__hint--warn">
+            找不到游戏的 <code>left4dead2/bin</code> 目录，请先在「设置」里配置 Addons 目录。
+          </div>
+        ) : (
+          <div className="tool-card__path" title={info?.bin_dir || ''}>
+            {info?.bin_dir}
+          </div>
+        )}
+
+        {busy && (
+          <div className="tool-card__progress">
+            <div className="tool-card__progress-label">
+              <span>{PHASE_LABEL[phase] || phase}</span>
+              <span>
+                {progress !== null
+                  ? `${progress.toFixed(0)}%`
+                  : info?.downloaded
+                    ? fmtBytes(info.downloaded)
+                    : ''}
+              </span>
+            </div>
+            <div className="tool-card__track">
+              <span
+                className="tool-card__fill"
+                style={
+                  progress !== null
+                    ? { width: `${Math.max(2, progress)}%` }
+                    : undefined
+                }
+              />
+            </div>
+            {phase === 'download' && (
+              <button className="tool-card__cancel" onClick={() => void cancelDxvk()}>
+                取消
+              </button>
+            )}
+          </div>
+        )}
+
+        {!busy && info?.error && (
+          <div className="tool-card__hint tool-card__hint--error">{info.error}</div>
+        )}
+      </div>
+
+      <div className="tool-card__actions">
+        {!installed ? (
+          <button
+            className="tool-btn tool-btn--primary"
+            onClick={() => void handleInstall()}
+            disabled={busy || !hasGame}
+            title={!hasGame ? '请先配置 Addons 目录' : '下载并安装 DXVK'}
+          >
+            一键安装
+          </button>
+        ) : (
+          <button
+            className="tool-btn"
+            onClick={() => void handleUninstall()}
+            disabled={busy}
+          >
+            卸载
+          </button>
+        )}
+        <span className="tool-card__footnote">
+          安装前自动备份原 DLL；卸载从备份还原，绝不删除你的文件。
+        </span>
+      </div>
+    </div>
+  );
+}
+
+export function ToolsPage() {
+  return (
+    <div className="content-area tools-page">
+      <header className="tools-header">
+        <div>
+          <h1>工具</h1>
+          <p>给游戏做一些进阶、可回退的小改动。</p>
+        </div>
+      </header>
+
+      <div className="tools-grid">
+        <DxvkCard />
+      </div>
+    </div>
+  );
+}

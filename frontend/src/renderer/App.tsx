@@ -9,6 +9,7 @@ import { HomePage } from './components/HomePage';
 // 可显著减少启动时的 JS 解析/执行时间（首包体积直接决定了首帧时间）。
 const WorkshopPage = lazy(() => import('./components/WorkshopPage').then((m) => ({ default: m.WorkshopPage })));
 const DownloadPage = lazy(() => import('./components/DownloadPage').then((m) => ({ default: m.DownloadPage })));
+const ToolsPage = lazy(() => import('./components/ToolsPage').then((m) => ({ default: m.ToolsPage })));
 const PacksPage = lazy(() => import('./components/PacksPage').then((m) => ({ default: m.PacksPage })));
 const SettingsPage = lazy(() => import('./components/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const AddonlistSyncDialog = lazy(() =>
@@ -723,6 +724,8 @@ function App() {
           return <WorkshopPage />;
         case 'download':
           return <DownloadPage />;
+        case 'tools':
+          return <ToolsPage />;
         case 'packs':
           return <PacksPage />;
         case 'settings':
