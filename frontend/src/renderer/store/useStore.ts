@@ -1350,7 +1350,6 @@ export const useStore = create<AppState>((set, get) => ({
     }
   },
 
-
   toggleThemeTransition: () => {
     set((state) => {
       const newVal = !state.themeTransition;

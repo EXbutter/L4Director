@@ -523,7 +523,6 @@ function App() {
   // 否则 HTML 上没有 data-theme，界面会落到「默认（夜间色调）」的样式分支。
   const prevThemeRef = useRef<'light' | 'dark' | null>(null);
 
-
   // 旧版本可能把超大原图直接存成了背景（全屏 blur + backdrop-filter 会非常卡），
   // 启动时做一次性的压缩迁移。
   // 注意：图片解码/重编码是重活，必须让开首屏渲染，否则会把首帧往后推几百毫秒。
@@ -574,7 +573,6 @@ function App() {
       report();
     }
   }, []);
-
 
   // 主题 → <html data-theme>：首帧补写属性 + 切换时播放过渡动画
   useEffect(() => {
@@ -711,7 +709,6 @@ function App() {
     // 延迟到空闲时再发起（失败也只会让左下角显示「登录 Steam」）
     deferNonCritical(() => useStore.getState().initiateSteamLogin(), 600);
   }, [backendConnected]);
-
 
   const renderPage = () => {
     const page = (() => {
@@ -851,7 +848,6 @@ function App() {
 
       {/* 首次/刷新扫描中的全局进度提示（Mod 页内已有更详细展示） */}
       <GlobalScanBanner currentPage={currentPage} />
-
     </div>
   );
 }
