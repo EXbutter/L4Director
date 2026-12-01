@@ -37,9 +37,20 @@ export interface InitialWindow {
   area?: WorkArea;
 }
 
-/** 最小可用尺寸：1360×660 下仍是 3 张卡/行，且能塞进 1080p@150% 的工作区 */
-export const MIN_WINDOW_WIDTH = 1360;
-export const MIN_WINDOW_HEIGHT = 660;
+/**
+ * 最小可用尺寸（窗口能拖到的下限）。
+ *
+ * 原来是 1360×660「保证 3 张卡/行」的观感下限，但它被直接当成 Electron 的
+ * minWidth/minHeight —— 小屏（尤其 1080p@125%/150%）上窗口就被卡在 ~1360 宽，
+ * 用户根本缩不下去。现在把「能拖多小」的下限放宽到 960×600，布局在这之上仍可用
+ * （列表与主页在 ≤1024 宽都会自动转单列）；首启尺寸另有 DEFAULT_MIN_* 兜观感。
+ */
+export const MIN_WINDOW_WIDTH = 960;
+export const MIN_WINDOW_HEIGHT = 600;
+
+/** 首启默认尺寸的下限：只用于「第一次打开给多大」，不影响之后能把窗口拖多小。 */
+export const DEFAULT_MIN_WINDOW_WIDTH = 1360;
+export const DEFAULT_MIN_WINDOW_HEIGHT = 660;
 
 /** 首启上限：再宽在 1080p 上就放不下，再高会压掉一行卡 */
 export const MAX_WINDOW_WIDTH = 1680;
@@ -93,8 +104,8 @@ export function defaultWindowFor(area: WorkArea): InitialWindow {
   // 硬套 1360 的下限会让窗口超出屏幕（比小一点更糟）。
   const maxW = Math.max(640, Math.min(MAX_WINDOW_WIDTH, area.width));
   const maxH = Math.max(480, Math.min(MAX_WINDOW_HEIGHT, area.height - 40));
-  const width = Math.round(clamp(area.width * WIDTH_RATIO, Math.min(MIN_WINDOW_WIDTH, maxW), maxW));
-  const height = Math.round(clamp(area.height * HEIGHT_RATIO, Math.min(MIN_WINDOW_HEIGHT, maxH), maxH));
+  const width = Math.round(clamp(area.width * WIDTH_RATIO, Math.min(DEFAULT_MIN_WINDOW_WIDTH, maxW), maxW));
+  const height = Math.round(clamp(area.height * HEIGHT_RATIO, Math.min(DEFAULT_MIN_WINDOW_HEIGHT, maxH), maxH));
   return centeredIn(area, width, height);
 }
 

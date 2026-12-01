@@ -6,6 +6,14 @@
 .home-page {
   // content-area 已有 16px 20px 内边距与纵向滚动，这里只补区块间距
   gap: 16px;
+  min-height: 0;
+
+  // .content-area 是 height:100% 的纵向 flex，子项默认 flex-shrink:1 ——
+  // 窗口变矮 / 界面缩放时会把 hero 等区块压扁，再叠加 overflow:hidden 就把「主页」
+  // 标题裁掉。让子项不收缩，超出交给外层 .content-area 滚动。
+  > * {
+    flex-shrink: 0;
+  }
 }
 
 // ── Hero ──
@@ -14,6 +22,7 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 20px;
   padding: 20px 22px;
   border: 1px solid var(--border-color);
@@ -24,13 +33,14 @@
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   box-shadow: 0 6px 24px rgba(var(--accent-rgb), 0.08);
-  overflow: hidden;
+  overflow: visible;
 
   // 右上角淡网格：营造「控制台面板」质感（不含任何重动画）
   &::after {
     content: '';
     position: absolute;
     inset: 0;
+    border-radius: inherit;
     background-image:
       linear-gradient(rgba(var(--accent-rgb), 0.06) 1px, transparent 1px),
       linear-gradient(90deg, rgba(var(--accent-rgb), 0.06) 1px, transparent 1px);
