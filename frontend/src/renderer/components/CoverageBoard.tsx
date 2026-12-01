@@ -69,8 +69,7 @@ export function CoverageBoard({ onFillGaps }: { onFillGaps: (families: string[])
           </em>
         </span>
 
-        {open && (
-          <div className="cov-board__meta">
+        <div className="cov-board__meta">
             <div className="cov-board__bars">
               {families.map((f) => (
                 <span className="cov-board__fam" key={f.key} title={`${f.key} ${f.covered}/${f.total}`}>
@@ -98,15 +97,14 @@ export function CoverageBoard({ onFillGaps }: { onFillGaps: (families: string[])
                 补齐缺口 <b>{gapCount}</b>
               </button>
             )}
-          </div>
-        )}
+        </div>
 
         <span className="cov-board__spacer" />
 
         <button
           className="cov-board__toggle"
           onClick={toggle}
-          title={open ? '收起当前搭配' : '展开当前搭配'}
+          title={open ? '收起成员明细' : '展开成员明细'}
         >
           {open ? '收起' : '展开'}
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="11" height="11">
