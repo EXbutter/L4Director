@@ -49,12 +49,13 @@ def check_true(desc: str, cond: bool):
 # ── 造一个假的游戏目录 + 假 DXVK 包 ──────────────────────────────────────
 ROOT = Path(tempfile.mkdtemp(prefix='l4d2-dxvk-game-'))
 GAME = ROOT / 'Left 4 Dead 2'
-BIN = GAME / 'left4dead2' / 'bin'
-BIN.mkdir(parents=True)
+# DXVK 落点 = 游戏根目录（与 left4dead2.exe 同级），不是 left4dead2/bin
+GAME.mkdir(parents=True)
+(GAME / 'left4dead2.exe').write_bytes(b'fake-exe')
 
-# 目标目录里放一个「用户原有」的 d3d9.dll，安装时应被备份、卸载应还原
+# 游戏根目录里放一个「用户原有」的 d3d9.dll，安装时应被备份、卸载应还原
 orig_d3d9 = b'ORIGINAL_D3D9'
-(BIN / 'd3d9.dll').write_bytes(orig_d3d9)
+(GAME / 'd3d9.dll').write_bytes(orig_d3d9)
 
 # 构造一个合法的 tar.gz，只含 x32 下的 DLL（再夹一个无关文件与一个 x64 文件）
 def make_fake_archive(path: Path):
@@ -78,8 +79,10 @@ os.environ['L4D2_GAME_DIR'] = str(GAME)
 os.environ['L4D2_DXVK_URL'] = archive.as_uri()
 
 # ── 1. 安装 ─────────────────────────────────────────────────────────────
-check('初始未安装', dxvk.tool_info()['installed'], None)
-check('能定位游戏 bin 目录', dxvk.bin_dir(), BIN)
+# 游戏根目录里已放了 d3d9.dll（模拟用户手动装过 DXVK 但没有版本标记）：
+# 产品要求「识别已装 DXVK」，所以这里应报「已安装(unknown)」而不是「未安装」。
+check('识别到根目录里的 d3d9.dll = 已安装(unknown)', dxvk.tool_info()['installed'], 'unknown')
+check('能定位游戏根目录', dxvk.install_dir(), GAME)
 
 r = dxvk.start_install()
 check_true('启动安装返回 ok', r.get('ok') is True)
@@ -90,12 +93,12 @@ while dxvk.status()['busy'] and time.time() < deadline:
     time.sleep(0.1)
 check('安装完成 busy=false', dxvk.status()['busy'], False)
 check('安装后标记版本', dxvk.status()['installed'], '2.4')
-check('安装后 d3d9.dll 是 DXVK 的', (BIN / 'd3d9.dll').read_bytes(), b'DXVK_D3D9')
-check('dxgi.dll 已写入', (BIN / 'dxgi.dll').read_bytes(), b'DXVK_DXGI')
-check_true('版本标记文件已写', (BIN / 'dxvk_version.txt').exists())
+check('安装后 d3d9.dll 是 DXVK 的', (GAME / 'd3d9.dll').read_bytes(), b'DXVK_D3D9')
+check('dxgi.dll 已写入', (GAME / 'dxgi.dll').read_bytes(), b'DXVK_DXGI')
+check_true('版本标记文件已写', (GAME / 'dxvk_version.txt').exists())
 
 # ── 2. 备份：用户原有 d3d9.dll 被备份下来 ─────────────────────────────
-backup = BIN / 'dxvk_backup' / 'd3d9.dll'
+backup = GAME / 'dxvk_backup' / 'd3d9.dll'
 check_true('原有 d3d9.dll 已被备份', backup.exists())
 check('备份内容 = 原文件', backup.read_bytes(), orig_d3d9)
 
@@ -107,9 +110,9 @@ while dxvk.status()['busy'] and time.time() < deadline:
     time.sleep(0.1)
 check('卸载后 busy=false', dxvk.status()['busy'], False)
 check('卸载后回到未安装', dxvk.status()['installed'], None)
-check('卸载还原了原有 d3d9.dll', (BIN / 'd3d9.dll').read_bytes(), orig_d3d9)
-check_true('卸载清除了 DXVK 新增的 dxgi.dll', not (BIN / 'dxgi.dll').exists())
-check_true('卸载清除了版本标记', not (BIN / 'dxvk_version.txt').exists())
+check('卸载还原了原有 d3d9.dll', (GAME / 'd3d9.dll').read_bytes(), orig_d3d9)
+check_true('卸载清除了 DXVK 新增的 dxgi.dll', not (GAME / 'dxgi.dll').exists())
+check_true('卸载清除了版本标记', not (GAME / 'dxvk_version.txt').exists())
 
 # ── 4. 找不到游戏目录时报错 ────────────────────────────────────────────
 # 把探测函数全部 stub 掉，模拟「既没配置 addons、也扫不到 Steam 库」——

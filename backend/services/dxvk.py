@@ -139,17 +139,38 @@ def game_dir() -> Optional[Path]:
     return _game_dir_from_addons() or _game_dir_from_steam()
 
 
+def install_dir() -> Optional[Path]:
+    """DXVK DLL 落点 = 游戏根目录（与 left4dead2.exe 同级）。
+
+    社区教程（3DM 等）明确：d3d9.dll / dxgi.dll 放「游戏根目录」——
+    即 Steam 库里 `Left 4 Dead 2/`（含 left4dead2.exe 的那个目录），
+    不是 `left4dead2/bin/`。Windows 加载 DLL 时先在 exe 所在目录找，
+    所以必须和 left4dead2.exe 放一起。
+    """
+    g = game_dir()
+    if not g or not g.is_dir():
+        return None
+    return g
+
+
 def bin_dir() -> Optional[Path]:
+    """向后兼容别名：DXVK 安装目标目录。"""
+    return install_dir()
+
+
+def _legacy_bin_dirs() -> list[Path]:
+    """旧版本错误安装/检测过的位置，卸载或识别时一并清理。"""
     g = game_dir()
     if not g:
-        return None
-    # 目标：<game>/left4dead2/bin（32 位 DLL 放这，与 left4dead2.exe 同级目录）
-    b = g / "left4dead2" / _BIN_DIRNAME
-    return b if b.is_dir() else None
+        return []
+    return [
+        g / "left4dead2" / _BIN_DIRNAME,
+        g / "left4dead2",
+    ]
 
 
 def backup_dir() -> Optional[Path]:
-    b = bin_dir()
+    b = install_dir()
     if not b:
         return None
     d = b / _BACKUP_DIRNAME
@@ -157,15 +178,25 @@ def backup_dir() -> Optional[Path]:
     return d
 
 
+def _find_d3d9() -> Optional[Path]:
+    """在「正确位置 + 可能的旧位置」里找 d3d9.dll，确定是否已装 DXVK。"""
+    primary = install_dir()
+    if primary:
+        p = primary / "d3d9.dll"
+        if p.exists():
+            return p
+    for d in _legacy_bin_dirs():
+        p = d / "d3d9.dll"
+        if p.exists():
+            return p
+    return None
+
+
 def _installed_version() -> Optional[str]:
-    b = bin_dir()
-    if not b:
+    d3d9 = _find_d3d9()
+    if not d3d9:
         return None
-    # 只要 d3d9.dll 存在就当作已安装（版本号读侧车标记，没有就写 unknown）
-    d3d9 = b / "d3d9.dll"
-    if not d3d9.exists():
-        return None
-    marker = b / "dxvk_version.txt"
+    marker = d3d9.parent / "dxvk_version.txt"
     try:
         return marker.read_text(encoding="utf-8").strip() or "unknown"
     except Exception:
@@ -286,9 +317,9 @@ def start_install() -> dict:
     with _state.lock:
         if _state.busy:
             return {"ok": False, "error": "正在安装中，请稍候"}
-    target = bin_dir()
+    target = install_dir()
     if not target:
-        return {"ok": False, "error": "找不到游戏的 left4dead2/bin 目录，请先配置 Addons 目录或确认游戏安装位置"}
+        return {"ok": False, "error": "找不到游戏根目录（left4dead2.exe 所在目录），请先配置 Addons 目录或确认游戏安装位置"}
 
     _state.begin()
     threading.Thread(target=_install_worker, args=(target,), daemon=True, name="dxvk-install").start()
@@ -332,15 +363,21 @@ def start_uninstall() -> dict:
     with _state.lock:
         if _state.busy:
             return {"ok": False, "error": "正在操作中，请稍候"}
-    target = bin_dir()
+    target = install_dir()
     if not target:
-        return {"ok": False, "error": "找不到游戏的 left4dead2/bin 目录"}
+        return {"ok": False, "error": "找不到游戏根目录（left4dead2.exe 所在目录）"}
 
     def _run():
         try:
             _state.set(busy=True, cancelled=False, error=None, phase="uninstall", percent=0.0)
+            # 正确位置 + 旧错误位置都清理，保证卸载彻底
             _restore_backup(target)
             _clear_version_marker(target)
+            for legacy in _legacy_bin_dirs():
+                if legacy == target:
+                    continue
+                _restore_backup(legacy)
+                _clear_version_marker(legacy)
             _state.set(installed=None, phase="done", percent=100.0)
         except Exception as e:
             _state.set(phase="error", error=str(e))
@@ -366,7 +403,10 @@ def status() -> dict:
 
 def tool_info() -> dict:
     """工具卡片元信息 + 当前状态 + 目标路径。"""
-    b = bin_dir()
+    # 每次查询都重新探测磁盘上的安装状态：用户手动装/删了 DXVK 后，
+    # 不重启软件也能在界面看到（内存里的 installed 只在安装/卸载时更新）。
+    refresh_installed()
+    b = install_dir()
     return {
         "game_dir": str(game_dir()) if game_dir() else None,
         "bin_dir": str(b) if b else None,

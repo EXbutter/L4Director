@@ -61,7 +61,7 @@ function DxvkCard() {
       tone: 'warning',
       description: (
         <>
-          会把 <strong>d3d9.dll / dxgi.dll</strong> 等放进 <code>{info?.bin_dir || 'left4dead2/bin'}</code>，
+          会把 <strong>d3d9.dll / dxgi.dll</strong> 等放进 <code>{info?.bin_dir || '游戏根目录'}</code>（与 left4dead2.exe 同级），
           让 L4D2 用 D3D9→Vulkan 转译渲染。
         </>
       ),
@@ -104,7 +104,7 @@ function DxvkCard() {
       <div className="tool-card__body">
         {!hasGame ? (
           <div className="tool-card__hint tool-card__hint--warn">
-            找不到游戏的 <code>left4dead2/bin</code> 目录，请先在「设置」里配置 Addons 目录。
+            找不到游戏根目录（left4dead2.exe 所在目录），请先在「设置」里配置 Addons 目录。
           </div>
         ) : (
           <div className="tool-card__path" title={info?.bin_dir || ''}>
