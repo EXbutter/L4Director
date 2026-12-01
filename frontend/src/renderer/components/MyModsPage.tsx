@@ -610,6 +610,8 @@ export function MyModsPage() {
   const orderDrawerRef = useRef<HTMLDivElement | null>(null);
   /** 每个条目的 DOM 节点（FLIP 动画 + 命中检测用） */
   const orderItemRefs = useRef<Map<number, HTMLLIElement>>(new Map());
+  /** 拖拽开始时按下点相对行左上角的偏移（浮层保持这个偏移才不会跳位） */
+  const dragGrabRef = useRef({ dx: 0, dy: 0 });
   /** 拖拽开始时的原始顺序（拖出回弹用） */
   const dragStartListRef = useRef<{ key: string; enabled: boolean }[] | null>(null);
   /** 自动滚动：鼠标靠近上下边界时持续滚动的 rAF 句柄与方向 */
@@ -1605,7 +1607,7 @@ export function MyModsPage() {
     };
   }, [handleOrderPointerMove, finishOrderDrag]);
 
-  /** 开始拖拽某一行：记录起点、原始顺序、浮层尺寸 */
+  /** 开始拖拽某一行：记录起点、原始顺序、浮层尺寸与抓取偏移 */
   const beginOrderDrag = useCallback((index: number, e: React.PointerEvent) => {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -1613,6 +1615,12 @@ export function MyModsPage() {
     const rect = node?.getBoundingClientRect();
     orderDragRef.current = { from: index, pointerId: e.pointerId, started: true };
     dragStartListRef.current = orderList.map((it) => ({ ...it }));
+    // 记录「按下点相对该行左上角」的偏移：浮层必须保持这个相对位置，
+    // 否则不管从行内哪里按下，浮层都会跳到指针处（看起来像永远抓住左下角）。
+    dragGrabRef.current = {
+      dx: rect ? e.clientX - rect.left : 0,
+      dy: rect ? e.clientY - rect.top : 0,
+    };
     setDragFrom(index);
     setDragGhost({
       x: e.clientX,
@@ -2259,14 +2267,16 @@ export function MyModsPage() {
           </div>
 
           {/* 跟手浮层：被拖的那一条脱离列表跟着指针走。
-              用 fixed + 指针坐标定位，transform 只做居中偏移，不参与布局。 */}
+              位置 = 指针坐标 - 抓取偏移，保证「从行内哪里按下就从哪里拎起」，
+              而不是永远把浮层的左上角钉在指针上。 */}
           {dragGhost && (
             <div
               className={`order-drag-ghost${dragOutside ? ' is-outside' : ''}`}
               style={{
                 width: dragGhost.w ? `${dragGhost.w}px` : undefined,
-                left: dragGhost.x,
-                top: dragGhost.y - (dragGhost.h ? dragGhost.h / 2 : 0),
+                height: dragGhost.h ? `${dragGhost.h}px` : undefined,
+                left: dragGhost.x - dragGrabRef.current.dx,
+                top: dragGhost.y - dragGrabRef.current.dy,
               }}
             >
               <OrderGhostContent
