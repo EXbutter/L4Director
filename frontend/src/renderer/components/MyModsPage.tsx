@@ -540,6 +540,10 @@ export function MyModsPage() {
   const [customTagFilter, setCustomTagFilter] = useState<string | null>(null);
   // 「只看收藏」：收藏是内置标签，单独一个开关，不混进自定义标签的单选里
   const [favoriteFilter, setFavoriteFilter] = useState(false);
+  // 筛选栏「标签」这一行可折叠（页面很高时把收藏/自建标签收起来，给卡片腾地方）
+  const [tagsOpen, setTagsOpen] = useState(() => {
+    try { return localStorage.getItem('mymods-tags-open') !== '0'; } catch { return true; }
+  });
   /** 「补全 Addonlist」正在写文件 */
   const [fillingAddonlist, setFillingAddonlist] = useState(false);
   /** 「同步 Steam 订阅」正在拉订阅列表（首次要几秒） */
@@ -1641,93 +1645,124 @@ export function MyModsPage() {
             图标标签只写两个字：左侧说明列宽 30px，写「我的标签」会顶到 chip 上去
             （四个字 ~44px，overflow 直接压在第一个 chip 上）。 */}
         <div className="filter-panel__row filter-panel__row--sub filter-panel__row--custom">
-          <span className="filter-panel__label" title="收藏与自定义标签">标签</span>
-          <div className="filter-panel__chips">
-            <button
-              className={`filter-chip filter-chip--fav ${favoriteFilter ? 'filter-chip--on' : ''}${favoriteCount === 0 ? ' filter-chip--empty' : ''}`}
-              onClick={() => setFavoriteFilter(!favoriteFilter)}
-              title={favoriteCount === 0
-                ? '还没有收藏：卡片缩略图右下角的心形图标点一下就收进来'
-                : `${favoriteCount} 个收藏`}
+          <button
+            type="button"
+            className="filter-panel__collapse-label"
+            onClick={() => {
+              setTagsOpen((v) => {
+                const next = !v;
+                try { localStorage.setItem('mymods-tags-open', next ? '1' : '0'); } catch { /* 忽略 */ }
+                return next;
+              });
+            }}
+            aria-expanded={tagsOpen}
+            title={tagsOpen ? '收起标签栏' : '展开标签栏'}
+          >
+            <span className="filter-panel__label">标签</span>
+            <svg
+              className={`filter-panel__caret${tagsOpen ? ' is-open' : ''}`}
+              viewBox="0 0 24 24"
+              width="10"
+              height="10"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
             >
-              <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"
-                   fill={favoriteFilter ? 'currentColor' : 'none'}
-                   stroke="currentColor" strokeWidth="2.2"
-                   strokeLinecap="round" strokeLinejoin="round">
-                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-              </svg>
-              我的最爱
-              {favoriteCount > 0 && <span className="filter-chip__count">{favoriteCount}</span>}
-            </button>
+              <path d="M9 6l6 6-6 6" />
+            </svg>
+          </button>
+          <div className={`filter-collapse${tagsOpen ? ' is-open' : ''}`}>
+            <div className="filter-collapse__inner">
+              <div className="filter-panel__chips">
+                <button
+                  className={`filter-chip filter-chip--fav ${favoriteFilter ? 'filter-chip--on' : ''}${favoriteCount === 0 ? ' filter-chip--empty' : ''}`}
+                  onClick={() => setFavoriteFilter(!favoriteFilter)}
+                  title={favoriteCount === 0
+                    ? '还没有收藏：卡片缩略图右下角的心形图标点一下就收进来'
+                    : `${favoriteCount} 个收藏`}
+                >
+                  <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"
+                       fill={favoriteFilter ? 'currentColor' : 'none'}
+                       stroke="currentColor" strokeWidth="2.2"
+                       strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+                  </svg>
+                  我的最爱
+                  {favoriteCount > 0 && <span className="filter-chip__count">{favoriteCount}</span>}
+                </button>
 
-            {customTags.length > 0 && <span className="filter-panel__vsep" />}
+                {customTags.length > 0 && <span className="filter-panel__vsep" />}
 
-            {customTags.length > 0 && (
-              <button
-                className={`filter-chip filter-chip--sub ${!customTagFilter ? 'filter-chip--on' : ''}`}
-                onClick={() => setCustomTagFilter(null)}
-              >
-                全部
-              </button>
-            )}
-            {customTags.map((tag) => {
-              const n = customTagCounts[tag] || 0;
-              const on = customTagFilter === tag;
-              return (
-                <span key={tag} className={`filter-tag${on ? ' filter-tag--on' : ''}`}>
+                {customTags.length > 0 && (
                   <button
-                    className={`filter-chip filter-chip--custom ${on ? 'filter-chip--on' : ''}${n === 0 ? ' filter-chip--empty' : ''}`}
-                    onClick={() => setCustomTagFilter(on ? null : tag)}
-                    title={n === 0 ? `还没有 Mod 打上「${tag}」` : `${n} 个 Mod`}
+                    className={`filter-chip filter-chip--sub ${!customTagFilter ? 'filter-chip--on' : ''}`}
+                    onClick={() => setCustomTagFilter(null)}
                   >
-                    {tag}
-                    {n > 0 && <span className="filter-chip__count">{n}</span>}
+                    全部
                   </button>
+                )}
+                {customTags.map((tag) => {
+                  const n = customTagCounts[tag] || 0;
+                  const on = customTagFilter === tag;
+                  return (
+                    <span key={tag} className={`filter-tag${on ? ' filter-tag--on' : ''}`}>
+                      <button
+                        className={`filter-chip filter-chip--custom ${on ? 'filter-chip--on' : ''}${n === 0 ? ' filter-chip--empty' : ''}`}
+                        onClick={() => setCustomTagFilter(on ? null : tag)}
+                        title={n === 0 ? `还没有 Mod 打上「${tag}」` : `${n} 个 Mod`}
+                      >
+                        {tag}
+                        {n > 0 && <span className="filter-chip__count">{n}</span>}
+                      </button>
+                      <button
+                        className="filter-tag__del"
+                        title={`删除标签「${tag}」`}
+                        aria-label={`删除标签 ${tag}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleDeleteCustomTag(tag);
+                        }}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  );
+                })}
+                {newTagDraft === null ? (
                   <button
-                    className="filter-tag__del"
-                    title={`删除标签「${tag}」`}
-                    aria-label={`删除标签 ${tag}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void handleDeleteCustomTag(tag);
+                    className="filter-chip filter-chip--ghost"
+                    onClick={() => setNewTagDraft('')}
+                    title="起一个只有自己看得懂的归类，之后可在任意 Mod 的右键菜单里勾选"
+                  >
+                    ＋ 新建标签
+                  </button>
+                ) : (
+                  <input
+                    className="filter-tag__input"
+                    autoFocus
+                    maxLength={16}
+                    value={newTagDraft}
+                    placeholder="标签名，回车确认"
+                    onChange={(e) => setNewTagDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleCreateTagFromFilter();
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setNewTagDraft(null);
+                      }
                     }}
-                  >
-                    ×
-                  </button>
-                </span>
-              );
-            })}
-            {newTagDraft === null ? (
-              <button
-                className="filter-chip filter-chip--ghost"
-                onClick={() => setNewTagDraft('')}
-                title="起一个只有自己看得懂的归类，之后可在任意 Mod 的右键菜单里勾选"
-              >
-                ＋ 新建标签
-              </button>
-            ) : (
-              <input
-                className="filter-tag__input"
-                autoFocus
-                maxLength={16}
-                value={newTagDraft}
-                placeholder="标签名，回车确认"
-                onChange={(e) => setNewTagDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    void handleCreateTagFromFilter();
-                  } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    setNewTagDraft(null);
-                  }
-                }}
-                onBlur={() => {
-                  // 空着失焦就当放弃；有内容时保留，让用户切个窗口回来还能接着按回车
-                  if (!newTagDraft.trim()) setNewTagDraft(null);
-                }}
-              />
-            )}
+                    onBlur={() => {
+                      // 空着失焦就当放弃；有内容时保留，让用户切个窗口回来还能接着按回车
+                      if (!newTagDraft.trim()) setNewTagDraft(null);
+                    }}
+                  />
+                )}
+              </div>
+            </div>
           </div>
         </div>
       </div>

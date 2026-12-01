@@ -61,6 +61,24 @@
   }
 }
 
+/* 可折叠容器（grid 0fr → 1fr，不用 max-height —— 内容高度不定时缓动才不会失真） */
+.filter-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  flex: 1 1 auto;
+  min-width: 0;
+  transition: grid-template-rows var(--dur-base) var(--ease-soft);
+
+  &.is-open {
+    grid-template-rows: 1fr;
+  }
+
+  &__inner {
+    overflow: hidden;
+    min-height: 0;
+  }
+}
+
 /* ===== 筛选面板：来源 / 类型 / 状态·问题 / 细分 =====
    四条维度各占一行，行首固定宽度的说明标签把「这一行是什么」写清楚；
    同行的选项放在同一个 chips 容器里各自折行，不会出现「类型折到第二行、
@@ -115,6 +133,32 @@
     &--inline {
       width: auto;
       margin-left: 2px;
+    }
+  }
+
+  // 可折叠行的「标签」按钮：文字 + 小三角，点一下收起/展开整行 chips
+  &__collapse-label {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 0;
+    border: none;
+    background: none;
+    cursor: pointer;
+    color: var(--text-muted);
+
+    &:hover {
+      color: var(--accent-text);
+    }
+  }
+
+  &__caret {
+    opacity: 0.8;
+    transition: transform var(--dur-fast) var(--ease-standard);
+
+    &.is-open {
+      transform: rotate(90deg);
     }
   }
 

@@ -69,40 +69,46 @@ export function CoverageBoard({ onFillGaps }: { onFillGaps: (families: string[])
           </em>
         </span>
 
-        <div className="cov-board__bars">
-          {families.map((f) => (
-            <span className="cov-board__fam" key={f.key} title={`${f.key} ${f.covered}/${f.total}`}>
-              <span>{f.key}</span>
-              <b className={f.covered >= f.total ? 'is-full' : ''}>{f.covered}/{f.total}</b>
-              <i className="cov-board__bar">
-                <i
-                  className="cov-board__bar-fill"
-                  style={{ width: `${f.total ? (f.covered / f.total) * 100 : 0}%` }}
-                />
-              </i>
-            </span>
-          ))}
-        </div>
+        {open && (
+          <>
+            <div className="cov-board__bars">
+              {families.map((f) => (
+                <span className="cov-board__fam" key={f.key} title={`${f.key} ${f.covered}/${f.total}`}>
+                  <span>{f.key}</span>
+                  <b className={f.covered >= f.total ? 'is-full' : ''}>{f.covered}/{f.total}</b>
+                  <i className="cov-board__bar">
+                    <i
+                      className="cov-board__bar-fill"
+                      style={{ width: `${f.total ? (f.covered / f.total) * 100 : 0}%` }}
+                    />
+                  </i>
+                </span>
+              ))}
+            </div>
 
-        {gapCount > 0 && (
-          <button
-            className="cov-board__gaps"
-            onClick={() => onFillGaps(gaps.map((f) => f.key))}
-            title={
-              '为这些还没有包替换的成员随机挑一个（库里有货才补得上）。\n'
-              + '已经启用着的包一律不动 —— 只补缺，不拆已经搭好的组合。'
-            }
-          >
-            补齐缺口 <b>{gapCount}</b>
-          </button>
+            {gapCount > 0 && (
+              <button
+                className="cov-board__gaps"
+                onClick={() => onFillGaps(gaps.map((f) => f.key))}
+                title={
+                  '为这些还没有包替换的成员随机挑一个（库里有货才补得上）。\n'
+                  + '已经启用着的包一律不动 —— 只补缺，不拆已经搭好的组合。'
+                }
+              >
+                补齐缺口 <b>{gapCount}</b>
+              </button>
+            )}
+          </>
         )}
+
+        <span className="cov-board__spacer" />
 
         <button
           className="cov-board__toggle"
           onClick={toggle}
-          title={open ? '收起成员明细' : '展开成员明细'}
+          title={open ? '收起当前搭配' : '展开当前搭配'}
         >
-          {open ? '收起' : '明细'}
+          {open ? '收起' : '展开'}
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="11" height="11">
             <path d={open ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} strokeLinecap="round" strokeLinejoin="round" />
           </svg>
