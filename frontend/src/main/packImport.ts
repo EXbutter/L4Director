@@ -142,7 +142,9 @@ export async function importPackZip(zipPath: string, addonsPath: string): Promis
         stageOne(srcAbs, String(original));
       }
     } else {
-      // 没有 _name_map.json（非本产品导出的 ZIP）：按条目自身文件名导入
+      // 没有 _name_map.json：新导出格式下 ZIP 内就是**原始文件名**，直接按条目名导入。
+      // 兼容旧格式（条目被改写成 mod_N.vpk）：能读就读，读不出原名也不报错，
+      // 只是这些包会以 mod_N.vpk 的名字落盘（旧行为）。
       for (const entry of fs.readdirSync(extractedDir, { withFileTypes: true })) {
         if (entry.isFile()) stageOne(path.join(extractedDir, entry.name), entry.name);
       }

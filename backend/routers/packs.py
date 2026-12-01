@@ -123,19 +123,37 @@ def export_pack(data: dict):
             companion_thumbs.append(thumb_png)
     
     print(f"[Export] Found {len(companion_thumbs)} companion thumbnail files")
-    
-    # Build name map: archive_name -> original_filename
-    name_map = {}
-    # Reserve _thumb prefix for thumbnails to keep them paired
-    for i, file_path in enumerate(files_to_add, 1):
-        name_map[f"mod_{i}{file_path.suffix}"] = file_path.name
+
+    # ── 归档条目名：直接用原始文件名 ──────────────────────────────────────
+    # 以前一律改写成 `mod_1.vpk` / `mod_2.vpk`，靠 `_name_map.json` 才能还原 ——
+    # 用户解压后看到一堆 mod_N.vpk，分不清谁是谁，也认不出自己原本的 Mod。
+    # 现在 ZIP 内条目就是原名；只有**重名冲突**（不同目录下的同名文件）时才加
+    # ` (2)` 之类后缀，并把「归档名 → 原名」写进 _name_map.json 供导入端还原。
+    used_archive = set()
+    name_map = {}   # archive_name -> original_filename（仅记录被改名的条目）
+
+    def _unique_archive_name(filename: str) -> str:
+        base = Path(filename).name
+        if base.lower() not in used_archive:
+            used_archive.add(base.lower())
+            return base
+        stem, suffix = Path(base).stem, Path(base).suffix
+        n = 2
+        while True:
+            candidate = f"{stem} ({n}){suffix}"
+            if candidate.lower() not in used_archive:
+                used_archive.add(candidate.lower())
+                name_map[candidate] = base
+                return candidate
+            n += 1
+
+    archive_names: list[str] = []
+    for file_path in files_to_add:
+        archive_names.append(_unique_archive_name(file_path.name))
+    thumb_archive: list[tuple[Path, str]] = []
     for thumb_path in companion_thumbs:
-        # Find which mod this thumbnail belongs to by matching stem
-        for i, vpk_path in enumerate(files_to_add, 1):
-            if vpk_path.stem == thumb_path.stem:
-                name_map[f"mod_{i}_thumb{thumb_path.suffix}"] = thumb_path.name
-                break
-    
+        thumb_archive.append((thumb_path, _unique_archive_name(thumb_path.name)))
+
     # 同步生成器（不是 async）：压缩是 CPU 密集 + 磁盘读取，交给 FastAPI 的
     # 线程池迭代，不会堵住事件循环。
     def stream_zip():
@@ -147,24 +165,18 @@ def export_pack(data: dict):
             # 几乎压不下去（实测省不到 1%），却要多花几十秒 CPU —— 导出慢的主因。
             # 打包/传输体积基本不变，导出速度接近磁盘读取上限。
             with zipfile.ZipFile(spool, 'w', zipfile.ZIP_STORED, allowZip64=True) as zf:
-                # Write name mapping
-                zf.writestr('_name_map.json', json.dumps(name_map, ensure_ascii=False, indent=2))
+                # 只在有条目被改名（重名冲突）时才写映射表
+                if name_map:
+                    zf.writestr('_name_map.json', json.dumps(name_map, ensure_ascii=False, indent=2))
 
                 # Write each VPK file（zf.write 由 zipfile 自己分块读源文件）
-                for i, file_path in enumerate(files_to_add, 1):
-                    archive_name = f"mod_{i}{file_path.suffix}"
+                for archive_name, file_path in zip(archive_names, files_to_add):
                     print(f"[Export] Adding {file_path.name} -> {archive_name}")
                     zf.write(file_path, arcname=archive_name)
 
-                # Write companion thumbnails
-                for thumb_path in companion_thumbs:
-                    archive_thumb_name = None
-                    for i, vpk_path in enumerate(files_to_add, 1):
-                        if vpk_path.stem == thumb_path.stem:
-                            archive_thumb_name = f"mod_{i}_thumb{thumb_path.suffix}"
-                            break
-                    if archive_thumb_name:
-                        zf.write(thumb_path, arcname=archive_thumb_name)
+                # Write companion thumbnails（同名封面跟着对应的 vpk 一起进包）
+                for thumb_path, archive_name in thumb_archive:
+                    zf.write(thumb_path, arcname=archive_name)
 
             spool.seek(0)
             while True:
