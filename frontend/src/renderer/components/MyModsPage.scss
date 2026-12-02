@@ -1645,9 +1645,12 @@ body.order-dragging {
   border: none;
   border-radius: 999px;
   cursor: pointer;
-  // 默认（关闭）是红色：不依赖文字，扫一眼这列红色就能看出哪些 Mod 没生效
-  background: #ef4444;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.22);
+  // 关闭：中性灰轨道 —— 不再用刺眼的红色，和深浅主题都能融合。
+  // 状态仍能靠滑块位置（左=关 / 右=开）一眼分清，不依赖轨道颜色。
+  background: color-mix(in srgb, var(--text-muted) 45%, transparent);
+  box-shadow:
+    inset 0 1px 3px rgba(0, 0, 0, 0.22),
+    inset 0 0 0 1px color-mix(in srgb, var(--text-muted) 28%, transparent);
   transition: background-color 0.25s ease, box-shadow 0.25s ease;
 
   &__knob {
@@ -1663,20 +1666,25 @@ body.order-dragging {
     transition: transform 0.26s var(--ease-standard);
   }
 
-  // 悬停给一圈同色柔光；三个状态的规则各自独立，避免被后面那条通配 hover 覆盖
+  // 悬停给一圈主色柔光；三个状态的规则各自独立，避免被后面那条通配 hover 覆盖
   &:hover {
-    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.22), 0 0 0 3px rgba(239, 68, 68, 0.2);
+    box-shadow:
+      inset 0 1px 3px rgba(0, 0, 0, 0.22),
+      inset 0 0 0 1px color-mix(in srgb, var(--text-muted) 34%, transparent),
+      0 0 0 3px rgba(var(--accent-rgb), 0.16);
   }
 
   &--on {
-    background: #22c55e;
+    // 开启：用主题主色，与侧边栏选中态 / 按钮同一套色，整体更统一
+    background: var(--accent);
 
     &:hover {
-      box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.22), 0 0 0 3px rgba(34, 197, 94, 0.22);
+      box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.22), 0 0 0 3px rgba(var(--accent-rgb), 0.28);
     }
   }
 
   &--conflict {
+    // 冲突是「开着但有问题」的警示态，保留橙色与普通开启区分开
     background: #f97316;
 
     &:hover {

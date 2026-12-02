@@ -12,7 +12,7 @@ interface ModSwitchProps {
  * 列表模式下的「启用 / 禁用」药丸开关。
  *
  * 语义与原来的文字标签一致，只是把「读一个状态」变成「拨一个开关」：
- * 右 = 开（绿）、右 + 冲突（橙）、左 = 关（红）。
+ * 右 = 开（主题主色）、右 + 冲突（橙）、左 = 关（中性灰）。
  * 冲突不是第三种状态，而是「开着但有问题」，所以滑块位置跟开启一致，仅换颜色。
  */
 export function ModSwitch({ enabled, conflict = false, title, onToggle }: ModSwitchProps) {
