@@ -118,11 +118,14 @@ check_true('SourceMod 核心已解压', (L4D2 / 'addons' / 'sourcemod' / 'bin' /
 check_true('MetaMod 已解压', (L4D2 / 'addons' / 'metamod' / 'metaplugins' / 'sourcemod_mm.dll').exists())
 check_true('metamod.vdf 已写入', (L4D2 / 'addons' / 'metamod.vdf').exists())
 check_true('sourcemod.cfg 已写入', (L4D2 / 'cfg' / 'sourcemod' / 'sourcemod.cfg').exists())
-# 关键：让 MetaMod 加载 SourceMod 的登记必须存在（否则 plugin_print 里没有 SourceMod）
+# 关键：让 MetaMod 加载 SourceMod 的两个入口都要在（否则 plugin_print 里可能没有 SourceMod）
 _ini = L4D2 / 'addons' / 'metamod' / 'metaplugins.ini'
+_vdf = L4D2 / 'addons' / 'metamod' / 'sourcemod.vdf'
 check_true('metaplugins.ini 存在', _ini.exists())
 check_true('metaplugins.ini 登记了 sourcemod_mm',
            _ini.exists() and 'sourcemod_mm' in _ini.read_text(encoding='ascii', errors='ignore'))
+check_true('sourcemod.vdf 加载入口存在',
+           _vdf.exists() and 'sourcemod_mm' in _vdf.read_text(encoding='ascii', errors='ignore'))
 
 # 解压后版本记录在 state
 check('SourceMod 版本已记录', ep.status()['sourcemod_version'], '1.12.0')

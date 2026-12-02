@@ -666,11 +666,12 @@ def _install_sourcemod(archive: Path, version: str) -> None:
 
 
 def _ensure_sourcemod_loader() -> None:
-    """让 MetaMod 加载 SourceMod：写 metaplugins.ini 显式登记。
+    """让 MetaMod 加载 SourceMod：**同时**准备 vdf 与 metaplugins.ini 两个入口。
 
-    MetaMod 支持两种加载方式：插件自带的 .vdf，或 metaplugins.ini 里列一行。
-    实测在 L4D2 上 .vdf 那条路没生效，metaplugins.ini 稳定。
-    同时把遗留的 sourcemod.vdf 改名禁用，避免重复加载。
+    实测只保留其中一个时不稳定（曾出现 MetaMod 起来了但 SourceMod 没被拉起、
+    plugin_print 里没有 SourceMod、sourcemod 日志为空）。两个入口都指向同一个
+    sourcemod_mm，MetaMod 会去重（`meta refresh` 显示 "already loaded"），
+    多一份只是保险，不会有副作用。
     """
     a = addons_dir()
     if not a:
@@ -678,27 +679,30 @@ def _ensure_sourcemod_loader() -> None:
     mm = a / "metamod"
     try:
         mm.mkdir(parents=True, exist_ok=True)
-        ini = mm / "metaplugins.ini"
-        header = (
-            "; Managed by L4Director - lists the plugins MetaMod should load.\n"
-            "; One plugin path per line (no .dll suffix needed).\n"
-            "\n"
-        )
-        ini.write_text(
-            header + "addons/sourcemod/bin/sourcemod_mm\n",
+
+        # 入口 1：sourcemod.vdf（SourceMod 官方安装包自带的加载方式）
+        vdf = mm / "sourcemod.vdf"
+        vdf.write_text(
+            '"Metamod Plugin"\n'
+            "{\n"
+            '\t"alias"\t\t"sourcemod"\n'
+            '\t"file"\t\t"addons/sourcemod/bin/sourcemod_mm"\n'
+            "}\n",
             encoding="ascii",
         )
-        print(f"[8P] 写入 metaplugins.ini（加载 SourceMod）")
 
-        # 避免 vdf 与 ini 重复登记同一插件
-        vdf = mm / "sourcemod.vdf"
-        if vdf.exists():
-            try:
-                vdf.replace(mm / "sourcemod.vdf.disabled")
-            except Exception:
-                pass
+        # 入口 2：metaplugins.ini（显式登记，最稳）
+        ini = mm / "metaplugins.ini"
+        ini.write_text(
+            "; Managed by L4Director - plugins for MetaMod to load.\n"
+            "; One plugin path per line (no .dll suffix needed).\n"
+            "\n"
+            "addons/sourcemod/bin/sourcemod_mm\n",
+            encoding="ascii",
+        )
+        print("[8P] 写入 sourcemod.vdf + metaplugins.ini（加载 SourceMod）")
     except Exception as e:
-        print(f"[8P] 写 metaplugins.ini 失败：{e}")
+        print(f"[8P] 写 SourceMod 加载入口失败：{e}")
 
 
 def _uninstall_sourcemod() -> None:
