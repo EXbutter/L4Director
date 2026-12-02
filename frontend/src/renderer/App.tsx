@@ -787,10 +787,10 @@ function App() {
         </main>
       </div>
 
-      {/* 底部这三个浮动 HUD（应用按钮 / 容量条 / 冲突角标）都是「Mod 管理」语境下的元素，
-          而且都是贴窗口底部的 absolute 定位。下载页自带一条同样贴底的底部操作栏
-          （输出目录 + 线程 + 开始下载），两者必然重叠 —— 所以在下载页整体隐藏，
-          切回其它页面自动恢复（状态由 store 决定，不会丢）。 */}
+      {/* 底部浮动 HUD：「应用」按钮 / 容量条 / 冲突角标。
+          都是贴窗口底部的 absolute 定位，下载页自带一条同样贴底的底部操作栏
+          （输出目录 + 线程 + 开始下载），两者必然重叠 —— 所以在下载页整体隐藏。
+          其中容量条与冲突角标只在「我的 Mod」页渲染（见下方说明）。 */}
       {currentPage !== 'download' && (
         <>
           {/* 「应用」：把软件里的启停设置写回 addonlist.txt —— 放在主内容左下角。
@@ -816,13 +816,17 @@ function App() {
             {applyingPrefs ? '应用中' : '应用'}
           </button>
 
-          {/* 容量胶囊只属于「我的 Mod」语境：它统计的是已启用 Mod 的载入占用，
-              在其它页面（整合包 / 创意工坊 / 设置…）显示没有意义，还容易和页面内容混淆。
-              只在本页渲染，其它页面连 rAF 平滑动画都省掉。 */}
-          {currentPage === 'my-mods' && <UsageBar />}
-
-          {/* Standalone conflict counter - bottom right, above usage bar */}
-          <ConflictBadge />
+          {/* 容量胶囊 + 冲突角标都只属于「我的 Mod」语境：
+              前者统计已启用 Mod 的载入占用，后者是冲突条数 —— 在其它页面
+              （整合包 / 创意工坊 / 设置…）显示没有意义，还容易和页面内容混淆。
+              只在本页渲染，其它页面连 rAF 平滑动画/角标计算都省掉。 */}
+          {currentPage === 'my-mods' && (
+            <>
+              <UsageBar />
+              {/* Standalone conflict counter - bottom right, above usage bar */}
+              <ConflictBadge />
+            </>
+          )}
         </>
       )}
 
