@@ -292,3 +292,37 @@ def test_拿不到官方基准时硬冲突会降级成提示(scanner, make_mod, 
     assert mods['a.vpk'].conflicts == []
     assert mods['a.vpk'].conflict_hints, '降级后必须仍然出现在提示里，不能当作没冲突'
     assert mods['a.vpk'].conflict_hints[0]['severity'] == 'soft'
+
+
+def test_不同工坊id的同名mod不算重复(scanner, addons_dir):
+    """两个不同工坊物品恰好同名（甚至同作者）时，不能判成「重复安装」。
+
+    真实误报：addons 根的 `3645157119.vpk`（手动放入的工坊物品）与
+    workshop/3808904678/ 下的 `3808904678.vpk` 标题一模一样，
+    但它们是两个不同的工坊物品（ID 不同），不该提示重复。
+    """
+    # 外部拷贝：文件名本身就是工坊 id 3645157119
+    vpkbuild.make_mod(addons_dir, '3645157119.vpk', title='Same Ak47 Title', size_kb=1)
+    # 工坊物品 3808904678（内容/体积不同，确保走「同名不同内容」这条判据）
+    ws = addons_dir / 'workshop' / '3808904678'
+    ws.mkdir(parents=True)
+    vpkbuild.make_mod(ws, '3808904678.vpk', title='Same Ak47 Title', size_kb=3)
+
+    mods = scanner.scan_mods()
+    assert len(mods) == 2
+    for m in mods:
+        assert m.duplicates == [], (m.name, m.duplicates)
+        assert m.duplicate_kind is None
+
+
+def test_同一工坊id跨来源仍判重复(scanner, addons_dir):
+    """同一个工坊物品既订阅（workshop/）又被手动放进 addons 根：应判「疑似重复」。"""
+    vpkbuild.make_mod(addons_dir, '3808904678.vpk', title='Same Ak47 Title', size_kb=1)
+    ws = addons_dir / 'workshop' / '3808904678'
+    ws.mkdir(parents=True)
+    vpkbuild.make_mod(ws, '3808904678.vpk', title='Same Ak47 Title', size_kb=3)
+
+    mods = scanner.scan_mods()
+    assert len(mods) == 2
+    assert all(m.duplicates for m in mods), [(m.name, m.duplicates) for m in mods]
+    assert {m.duplicate_kind for m in mods} == {'version'}

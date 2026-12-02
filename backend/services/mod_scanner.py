@@ -1398,6 +1398,41 @@ def _normalize_title(title: Optional[str]) -> str:
     return t if len(t) >= 4 else ''
 
 
+def _infer_workshop_id(mod: 'ModInfo') -> Optional[str]:
+    """尽可能推断一个 Mod 对应的工坊物品 ID（用来区分「不同工坊物品恰好同名」）。
+
+    - 工坊目录里的 Mod 直接有 `workshop_id`；
+    - 放在 addons 根、但文件名本身就是纯数字（如 `3645157119.vpk`）的，
+      多半是用户手动下载/挪出来的工坊物品，用文件名当 ID。
+    """
+    wid = getattr(mod, 'workshop_id', None)
+    if wid:
+        return str(wid)
+    base = _normalize_mod_key(mod.name)  # 已去 .vpk / 小写
+    if base.isdigit() and len(base) >= 6:
+        return base
+    return None
+
+
+def _same_mod_identity(a: 'ModInfo', b: 'ModInfo') -> bool:
+    """两个「同名」Mod 是否真的是同一个 Mod（只是版本/来源不同）。
+
+    标题相同远不足以判定是同一个 Mod —— 社区里不同作者/不同工坊物品用同一套
+    标题（甚至同一作者）很常见。这里再挡两道：
+      1. 两边都能推断出工坊 ID 且**不同** → 不同工坊物品，不是重复；
+      2. 两边都有作者且作者不同 → 不是同一个 Mod。
+    只要有一条能证明「不是同一个」，就不算重复。
+    """
+    ida, idb = _infer_workshop_id(a), _infer_workshop_id(b)
+    if ida and idb and ida != idb:
+        return False
+    au_a = (getattr(a, 'author', None) or '').strip().lower()
+    au_b = (getattr(b, 'author', None) or '').strip().lower()
+    if au_a and au_b and au_a != au_b:
+        return False
+    return True
+
+
 def _duplicate_ref(mod: 'ModInfo', kind: str) -> dict:
     return {
         'name': mod.name,
@@ -1474,6 +1509,10 @@ def _detect_duplicates(mods: list['ModInfo']) -> None:
             continue
         for i in range(len(group)):
             for j in range(i + 1, len(group)):
+                # 标题相同还不够：必须是「同一个 Mod」才有意义。
+                # 不同工坊物品 ID / 不同作者 → 只是撞了标题，不能判重复。
+                if not _same_mod_identity(group[i], group[j]):
+                    continue
                 link(group[i], group[j], 'version')
 
     for mod in mods:
