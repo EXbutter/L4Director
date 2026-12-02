@@ -816,7 +816,10 @@ function App() {
             {applyingPrefs ? '应用中' : '应用'}
           </button>
 
-          <UsageBar />
+          {/* 容量胶囊只属于「我的 Mod」语境：它统计的是已启用 Mod 的载入占用，
+              在其它页面（整合包 / 创意工坊 / 设置…）显示没有意义，还容易和页面内容混淆。
+              只在本页渲染，其它页面连 rAF 平滑动画都省掉。 */}
+          {currentPage === 'my-mods' && <UsageBar />}
 
           {/* Standalone conflict counter - bottom right, above usage bar */}
           <ConflictBadge />
