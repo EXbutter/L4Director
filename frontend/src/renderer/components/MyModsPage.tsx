@@ -530,7 +530,7 @@ export function MyModsPage() {
   // （设置、工坊页、弹窗等）的状态变化不再顺带把整个「我的 Mod」页重渲染。
   // 注意：useStore 的 selector 每次返回新对象，必须套 useShallow 才不会无限重渲染。
   const {
-    mods, packs, fetchMods, refreshAll, loading, scanning, scanProgress, toggleMod,
+    mods, packs, fetchMods, refreshAll, fetchModsSilently, loading, scanning, scanProgress, toggleMod,
     addAddoninfo, addModToPack, addModsToPack, setContextMenu, contextMenu, deleteMod,
     deleteMods, deleteConfirmMod, setDeleteConfirmMod, confirmDeleteMod, renameModDisplayName,
     getModDisplayName, setModTags, customTags, createCustomTag, deleteCustomTag,
@@ -538,6 +538,7 @@ export function MyModsPage() {
     fetchAddonlistOrder, reorderAddonlist,
   } = useStore(useShallow((s) => ({
     mods: s.mods, packs: s.packs, fetchMods: s.fetchMods, refreshAll: s.refreshAll,
+    fetchModsSilently: s.fetchModsSilently,
     loading: s.loading, scanning: s.scanning, scanProgress: s.scanProgress, toggleMod: s.toggleMod,
     addAddoninfo: s.addAddoninfo, addModToPack: s.addModToPack, addModsToPack: s.addModsToPack,
     setContextMenu: s.setContextMenu, contextMenu: s.contextMenu, deleteMod: s.deleteMod,
@@ -1753,12 +1754,17 @@ export function MyModsPage() {
       const ok = await reorderAddonlist(orderList.map((it) => it.key));
       if (ok) {
         showToast('已更新加载顺序（写前已自动备份，可在设置里回滚）', 'success');
-        refreshAll();
+        // 只做**静默**刷新：重排顺序不改变 Mod 集合/启用状态，更不影响冲突判定。
+        // 以前这里调 refreshAll() 会触发一次全量流式重扫 —— 全量扫描是「先推所有
+        // Mod（此时 conflicts 还是空）、最后才回填冲突」，于是「有冲突 N」会瞬间
+        // 掉成 0，看起来像冲突提示被卡掉。静默刷新走一次性 /api/mods，整份数据
+        // 原子替换，冲突计数不会闪。顺带也不弹扫描横幅。
+        void fetchModsSilently();
       }
     } finally {
       setOrderSaving(false);
     }
-  }, [orderList, reorderAddonlist, refreshAll]);
+  }, [orderList, reorderAddonlist, fetchModsSilently]);
 
   /** 筛选行里新建标签：只是丰富标签池，不关联具体 Mod */
   const handleCreateTagFromFilter = useCallback(async () => {

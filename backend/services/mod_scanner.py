@@ -2473,10 +2473,15 @@ class ModScanner:
             set_addonlist_state(fingerprint, str(addonlist_path))
         except Exception as e:
             print(f'[AddonList] 重排后记录指纹失败：{e}')
-        try:
-            invalidate_scan_cache()
-        except Exception:
-            pass
+        # 注意：**不要** invalidate_scan_cache()。
+        # 重排只是改 addonlist.txt 的行序，既不增删 VPK 文件，也不改任何 Mod 的
+        # 启用状态或内容 —— 扫描结果（尤其是冲突判定）完全不受影响。
+        # 以前这里整份作废缓存，导致保存顺序后下一次 /api/mods 必然全量重扫：
+        #   ① 全量流式扫描「先推 Mod（conflicts 还是空）→ 最后才回填冲突」，
+        #      前端「有冲突 N」会瞬间掉 0，看起来像冲突提示被卡掉；
+        #   ② 白白重新解析整库 VPK（百来个 Mod 要 1~2 秒）。
+        # 保留缓存后，下一次扫描命中缓存分支：会按 addonlist 重新 resolve 一遍
+        # enabled（顺序变了也不影响），并复用已算好的冲突结果，快且不闪。
         return {'status': 'ok', 'ordered': len(ordered_lines), 'total': len(parsed) + len(unparsed)}
 
     # ===== mod 启用状态偏好：软件里的设置是权威来源 =====

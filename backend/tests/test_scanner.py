@@ -326,3 +326,35 @@ def test_同一工坊id跨来源仍判重复(scanner, addons_dir):
     assert len(mods) == 2
     assert all(m.duplicates for m in mods), [(m.name, m.duplicates) for m in mods]
     assert {m.duplicate_kind for m in mods} == {'version'}
+
+
+def test_保存加载顺序不作废扫描缓存(scanner, addons_dir, make_mod):
+    """重排 addonlist **不能**整份作废扫描缓存。
+
+    背景 bug：以前 `reorder_addonlist` 结尾 `invalidate_scan_cache()`，导致保存
+    加载顺序后下一次 /api/mods 必然全量重扫。全量流式扫描是「先推所有 Mod
+    （conflicts 为空）→ 最后才回填冲突」，前端「有冲突 N」会瞬间掉 0，用户反馈
+    「保存加载顺序后冲突提示被卡掉」。重排只是改行序，既不增删文件也不改启用/
+    内容，扫描缓存与冲突本就依然有效，不该作废。
+    """
+    from services import mod_scanner as ms
+    from services.mod_scanner import get_last_scan_perf
+
+    make_mod('a.vpk', title='A')
+    make_mod('b.vpk', title='B')
+    # addonlist.txt 在 addons 的上一级（left4dead2/addonlist.txt）
+    vpkbuild.write_addonlist(addons_dir.parent, {'a.vpk': True, 'b.vpk': True})
+
+    scanner.scan_mods()  # 建立缓存
+    assert ms._LAST_SCAN_RESULT, '首次扫描后应有缓存'
+
+    scanner.reorder_addonlist(['b.vpk', 'a.vpk'])  # 重排
+
+    assert ms._LAST_SCAN_RESULT, '重排后不应清空扫描缓存（否则会全量重扫、冲突闪成 0）'
+    assert ms._LAST_SCAN_KEY is not None, '重排后扫描缓存 key 应保留，下次才能命中缓存'
+
+    # 再扫一次必须是缓存命中（不重新解析 VPK）
+    mods2 = scanner.scan_mods()
+    perf = get_last_scan_perf()
+    assert perf['mode'] in ('cached', 'stream-cached'), perf
+    assert {m.name for m in mods2} == {'a.vpk', 'b.vpk'}
