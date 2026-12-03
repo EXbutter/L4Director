@@ -644,6 +644,12 @@ export function MyModsPage() {
   const [batchSubmenuOnLeft, setBatchSubmenuOnLeft] = useState(false);
   const [batchCategoryOffset, setBatchCategoryOffset] = useState(0);
   const [batchPackOffset, setBatchPackOffset] = useState(0);
+  // 批量（多选）子菜单的「原始偏移 + 实测盒子」：用于量高度后把整块夹回视口，
+  // 避免卡片/右键位置贴近窗口底部时子菜单伸出窗口、下面选项点不到（旧 bug）。
+  const batchCategoryBaseRef = useRef(0);
+  const batchPackBaseRef = useRef(0);
+  const batchCategorySubmenuBoxRef = useRef<HTMLDivElement>(null);
+  const batchPackSubmenuBoxRef = useRef<HTMLDivElement>(null);
   const submenuTimerRef = useRef<number | null>(null);
   // dismissed conflicts: set of mod names whose conflict warnings we hide
   const [dismissedConflicts, setDismissedConflicts] = useState<Set<string>>(loadDismissedConflicts);
@@ -1053,9 +1059,11 @@ export function MyModsPage() {
   const [submenuOnLeft, setSubmenuOnLeft] = useState(false);
   const [categoryOffset, setCategoryOffset] = useState(0);
   const [packOffset, setPackOffset] = useState(0);
-  // 「分类标签」子菜单的垂直夹紧用：原始偏移 + 实测高度
+  // 「子菜单」的垂直夹紧用：原始偏移 + 实测高度
   const categoryBaseOffsetRef = useRef(0);
   const categorySubmenuBoxRef = useRef<HTMLDivElement>(null);
+  const packBaseOffsetRef = useRef(0);
+  const packSubmenuBoxRef = useRef<HTMLDivElement>(null);
 
   const openSubmenu = (type: 'category' | 'pack') => {
     if (submenuTimerRef.current) clearTimeout(submenuTimerRef.current);
@@ -1073,6 +1081,7 @@ export function MyModsPage() {
         categoryBaseOffsetRef.current = offset;
         setCategoryOffset(offset);
       } else {
+        packBaseOffsetRef.current = offset;
         setPackOffset(offset);
       }
     }
@@ -1080,13 +1089,26 @@ export function MyModsPage() {
   };
 
   /**
-   * 「分类标签」子菜单很长（说明 + 11 个分类 + 恢复项）：卡片贴近窗口底部时，
-   * 它会伸出窗口、下面的选项点不到。这里量一次真实高度，把整块移回视口内
-   * （配合 SCSS 里的 max-height + 内部滚动做双保险）。
+   * 子菜单（分类 / 整合包 / 批量分类 / 批量整合包）垂直夹紧。
+   *
+   * 子菜单很长时（「分类」带说明 + 11 个分类 + 我的标签；「整合包」可能有很多；
+   * 批量版同理），当卡片贴近窗口底部、或右键位置偏下时，整块会伸出窗口底部，
+   * 下面的选项点不到 —— 手动拖到窗口外也看不见。这里量一次真实高度，把整块
+   * 移回视口内（配合 SCSS 的 max-height + 内部滚动做双保险）。
+   *
+   * 单选子菜单早已有此逻辑，但**批量（多选）子菜单之前漏掉了**，所以多选右键
+   * 打开的子菜单会出现「窗口显示不全」。这里统一处理四种。
    */
   useLayoutEffect(() => {
-    if (activeSubmenu !== 'category') return;
-    const box = categorySubmenuBoxRef.current;
+    const map: Record<string, { box: React.RefObject<HTMLDivElement | null>; base: React.MutableRefObject<number>; set: (v: number) => void }> = {
+      category: { box: categorySubmenuBoxRef, base: categoryBaseOffsetRef, set: setCategoryOffset },
+      pack: { box: packSubmenuBoxRef, base: packBaseOffsetRef, set: setPackOffset },
+      'batch-category': { box: batchCategorySubmenuBoxRef, base: batchCategoryBaseRef, set: setBatchCategoryOffset },
+      'batch-pack': { box: batchPackSubmenuBoxRef, base: batchPackBaseRef, set: setBatchPackOffset },
+    };
+    const entry = activeSubmenu ? map[activeSubmenu] : null;
+    if (!entry) return;
+    const box = entry.box.current;
     const menu = contextMenuRef.current;
     if (!box || !menu) return;
 
@@ -1095,14 +1117,14 @@ export function MyModsPage() {
     // 用 offsetHeight 而不是 getBoundingClientRect().height：
     // 入场动画带 scale，rect 高度会被缩放，量出来偏小
     const boxHeight = box.offsetHeight;
-    const base = categoryBaseOffsetRef.current;
+    const base = entry.base.current;
 
     let offset = base;
     const maxOffset = window.innerHeight - margin - boxHeight - menuTop;
-    if (offset > maxOffset) offset = maxOffset;                       // 下方放不下 → 上移
-    if (menuTop + offset < margin) offset = margin - menuTop;         // 上移过头 → 压回顶部
-    if (offset !== base) setCategoryOffset(offset);
-  }, [activeSubmenu, contextMenu]);
+    if (offset > maxOffset) offset = maxOffset;                 // 下方放不下 → 上移
+    if (menuTop + offset < margin) offset = margin - menuTop;   // 上移过头 → 压回顶部
+    if (offset !== base) entry.set(offset);
+  }, [activeSubmenu, contextMenu, catParent]);
 
   const closeSubmenuDelayed = () => {
     if (submenuTimerRef.current) clearTimeout(submenuTimerRef.current);
@@ -2516,7 +2538,8 @@ export function MyModsPage() {
                     const rect = contextMenuRef.current.getBoundingClientRect();
                     const onLeft = rect.right + 200 > window.innerWidth - 5;
                     setBatchSubmenuOnLeft(onLeft);
-                    setBatchPackOffset(batchPackTriggerRef.current.offsetTop);
+                    batchPackBaseRef.current = batchPackTriggerRef.current.offsetTop;
+                    setBatchPackOffset(batchPackBaseRef.current);
                   }
                 }}
                 onMouseLeave={() => closeSubmenuDelayed()}
@@ -2541,7 +2564,8 @@ export function MyModsPage() {
                     const rect = contextMenuRef.current.getBoundingClientRect();
                     const onLeft = rect.right + 200 > window.innerWidth - 5;
                     setBatchSubmenuOnLeft(onLeft);
-                    setBatchCategoryOffset(batchCategoryTriggerRef.current.offsetTop);
+                    batchCategoryBaseRef.current = batchCategoryTriggerRef.current.offsetTop;
+                    setBatchCategoryOffset(batchCategoryBaseRef.current);
                   }
                 }}
                 onMouseLeave={() => closeSubmenuDelayed()}
@@ -2599,6 +2623,7 @@ export function MyModsPage() {
                 <div className="context-menu__submenu-wrapper" style={{ left: batchSubmenuOnLeft ? 'auto' : 'calc(100% - 1px)', right: batchSubmenuOnLeft ? 'calc(100% - 1px)' : 'auto', top: batchPackOffset }}>
                   <div
                     className="context-menu__submenu-box"
+                    ref={batchPackSubmenuBoxRef}
                     onMouseEnter={() => keepSubmenu()}
                     onMouseLeave={() => closeSubmenuDelayed()}
                   >
@@ -2631,6 +2656,7 @@ export function MyModsPage() {
                 <div className="context-menu__submenu-wrapper" style={{ left: batchSubmenuOnLeft ? 'auto' : 'calc(100% - 1px)', right: batchSubmenuOnLeft ? 'calc(100% - 1px)' : 'auto', top: batchCategoryOffset }}>
                   <div
                     className="context-menu__submenu-box"
+                    ref={batchCategorySubmenuBoxRef}
                     onMouseEnter={() => keepSubmenu()}
                     onMouseLeave={() => closeSubmenuDelayed()}
                   >
@@ -2933,6 +2959,7 @@ export function MyModsPage() {
                 <div className="context-menu__submenu-wrapper" style={{ left: submenuOnLeft ? 'auto' : 'calc(100% - 1px)', right: submenuOnLeft ? 'calc(100% - 1px)' : 'auto', top: packOffset }}>
                   <div
                     className="context-menu__submenu-box"
+                    ref={packSubmenuBoxRef}
                     onMouseEnter={() => keepSubmenu()}
                     onMouseLeave={() => closeSubmenuDelayed()}
                   >

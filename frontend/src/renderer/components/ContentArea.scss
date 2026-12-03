@@ -141,17 +141,18 @@
 }
 
 // === 页面区块错峰入场 ===
-// 只靠整页位移还是有点「一块板子滑进来」，这里让标题、工具栏、分区依次浮现：
-// 相邻元素错开 45ms，整页在 0.5s 内收拢，翻页时能看出内容的层次。
-// 只在初次挂载时触发（页面容器按 currentPage 重新挂载），
-// 所以输入搜索框、切换筛选都不会让整页再抖一次。
+// 以前只有整页横滑（一块板子推入），且 sectionRise 只覆盖了 .page-header/.toolbar/
+// .content-section 等少数选择器 —— 主页（.home-hero/.home-ticker/.home-body）、
+// 工具页、工坊页等大量页面顶层区块根本没被覆盖，看起来就是「整页一起平移」。
+// 现在统一：**所有页面顶层区块**都淡入 + 轻微上浮，并依次错开 40ms 出现，
+// 翻页时能看清内容的层次，而不是整块平移。
 //
-// 方向跟整页统一成「从左往右」：整页从侧边栏一侧滑进来，区块再各自从更左一点的位置补一段，
-// 两者的位移分量叠在一起，看上去是同一股从左边推进来的力，而不是「左边一推 + 下方一冒」。
+// 只在页面容器按 currentPage 重新挂载时跑一次；搜索/筛选等状态变化不会让整页再抖。
+// 用 backwards 而不是 both：动画结束后 transform 归零为 none，滚动容器保持合成层快速滚动。
 @keyframes sectionRise {
   from {
     opacity: 0;
-    transform: translate3d(-20px, 0, 0);
+    transform: translate3d(0, 12px, 0);
   }
   to {
     opacity: 1;
@@ -159,48 +160,58 @@
   }
 }
 
-.content-area > .page-header,
-.content-area > .page-content > .content-section,
-.content-area > .content-section,
-.content-area > .toolbar,
-.content-area > .filter-panel {
-  animation: sectionRise 0.4s var(--ease-soft) backwards;
+.content-area > *,
+.content-area > .page-content > * {
+  animation: sectionRise 0.34s var(--ease-soft) backwards;
 }
 
-.content-area > .toolbar {
+// .page-content 只是布局容器：本身不淡入，交给里面的区块逐个浮现（否则会和外层叠动画）
+.content-area > .page-content {
+  animation: none;
+}
+
+// 前 5 块依次错开 40ms，第 6 块起不再叠加（避免长页面底部内容姗姗来迟）
+.content-area > *:nth-child(1),
+.content-area > .page-content > *:nth-child(1) {
   animation-delay: 0ms;
 }
-
-.content-area > .filter-panel {
-  animation-delay: 45ms;
+.content-area > *:nth-child(2),
+.content-area > .page-content > *:nth-child(2) {
+  animation-delay: 40ms;
+}
+.content-area > *:nth-child(3),
+.content-area > .page-content > *:nth-child(3) {
+  animation-delay: 80ms;
+}
+.content-area > *:nth-child(4),
+.content-area > .page-content > *:nth-child(4) {
+  animation-delay: 120ms;
+}
+.content-area > *:nth-child(5),
+.content-area > .page-content > *:nth-child(5) {
+  animation-delay: 160ms;
+}
+.content-area > *:nth-child(n + 6),
+.content-area > .page-content > *:nth-child(n + 6) {
+  animation-delay: 200ms;
 }
 
-.content-area > .page-header {
-  animation-delay: 45ms;
-}
-
-.content-area > .page-content > .content-section,
-.content-area > .content-section {
-  animation-delay: 90ms;
-
-  &:nth-child(2) {
-    animation-delay: 135ms;
-  }
-
-  &:nth-child(3) {
-    animation-delay: 180ms;
-  }
-
-  &:nth-child(n + 4) {
-    animation-delay: 225ms;
-  }
-}
-
-// 空状态 / 加载态：柔和地淡入，避免「一片空白突然蹦出一行字」
+// 空状态 / 加载态：柔和淡入（可能不是 .content-area 的直接子元素，单独兜底）
 .empty-state,
 .my-mods-status,
 .loading-spinner {
   animation: sectionRise 0.45s var(--ease-soft) backwards;
+}
+
+// 尊重系统「减少动态效果」：关掉入场动画，避免眩晕
+@media (prefers-reduced-motion: reduce) {
+  .content-area > *,
+  .content-area > .page-content > *,
+  .empty-state,
+  .my-mods-status,
+  .loading-spinner {
+    animation: none !important;
+  }
 }
 
 // 缩略图淡入：图片解码完成才出场，滚动时不会「啪啪」硬跳
