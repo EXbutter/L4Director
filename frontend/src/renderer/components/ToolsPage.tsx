@@ -5,7 +5,7 @@
  * DXVK 安装/卸载在后端后台线程执行，前端 1s 轮询一次状态，busy 时显示进度条，
  * 完成后根据 installed / error 刷新结论。
  */
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../store/useStore';
 import { showToast } from './Toast';
@@ -43,7 +43,9 @@ function fmtBytes(n: number): string {
 
 /**
  * 版本选择行（DXVK / SourceMod 共用）。
- * 只显示版本下拉；测速已改为后台自动（下载前自动选最快源），不在这里展示。
+ * 原生 <select> 展开时弹的是操作系统列表（白底、系统字体、位置由 OS 决定），
+ * 和整套主题 UI 完全两套观感 —— 这里换成自绘菜单（对齐工坊页 WkDropdown 的样式）。
+ * 版本列表可能很长（SourceMod 有几十个滚动构建），菜单限高 + 内部滚动。
  */
 function VersionSelect({
   versions,
@@ -54,23 +56,73 @@ function VersionSelect({
   selected: string | null;
   onSelect: (version: string) => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
   if (versions.length === 0) return null;
+  const current = selected || versions[0].version;
+
   return (
     <div className="tool-version">
       <label className="tool-version__label">
         版本
-        <select
-          className="tool-version__select"
-          value={selected || versions[0].version}
-          onChange={(e) => onSelect(e.target.value)}
-        >
-          {versions.map((v) => (
-            <option key={v.tag} value={v.version}>
-              {v.version}
-              {v.size ? `（${fmtBytes(v.size)}）` : ''}
-            </option>
-          ))}
-        </select>
+        <div className="tool-dd" ref={ref}>
+          <button
+            type="button"
+            className={`tool-dd__btn${open ? ' is-open' : ''}`}
+            onClick={() => setOpen((v) => !v)}
+            aria-haspopup="listbox"
+            aria-expanded={open}
+          >
+            <span>{current}{(() => { const v = versions.find((x) => x.version === current); return v?.size ? `（${fmtBytes(v.size)}）` : ''; })()}</span>
+            <svg className="tool-dd__arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="12" height="12">
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </button>
+          {open && (
+            <div className="tool-dd__menu" role="listbox">
+              {versions.map((v) => {
+                const on = v.version === current;
+                return (
+                  <button
+                    key={v.tag}
+                    type="button"
+                    role="option"
+                    aria-selected={on}
+                    className={`tool-dd__opt${on ? ' active' : ''}`}
+                    onClick={() => {
+                      onSelect(v.version);
+                      setOpen(false);
+                    }}
+                  >
+                    <span>{v.version}{v.size ? `（${fmtBytes(v.size)}）` : ''}</span>
+                    {on && (
+                      <svg className="tool-dd__check" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M20 6L9 17l-5-5" />
+                      </svg>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </label>
       <span className="tool-version__hint">下载前自动测速，选最快源</span>
     </div>
