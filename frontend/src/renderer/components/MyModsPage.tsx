@@ -1222,6 +1222,18 @@ export function MyModsPage() {
     return created;
   }, [createCustomTag, mods, customTags, setModTags]);
 
+  /** 批量：把某个标签「加上」到所有选中的 Mod（已有则跳过），然后关菜单。 */
+  const applyTagToSelected = useCallback((tag: string) => {
+    selectedMods.forEach((modName) => {
+      const cur = (mods.find((m) => m.name === modName)?.tags || []).filter(
+        (t) => isPickableTag(t, customTags)
+      );
+      if (!cur.includes(tag)) void setModTags(modName, [...cur, tag]);
+    });
+    setSelectedMods(new Set());
+    setContextMenu(null);
+  }, [selectedMods, mods, customTags, setModTags]);
+
   /**
    * 爱心：切换「我的最爱」。
    *
@@ -2661,7 +2673,7 @@ export function MyModsPage() {
                     onMouseLeave={() => closeSubmenuDelayed()}
                   >
                     <div className="context-menu__submenu-hint">
-                      已选 {selectedMods.size} 个：点分类 = 全部加上该标签
+                      已选 {selectedMods.size} 个：点分类 / 标签 = 全部加上
                     </div>
                     <button
                       className="context-menu__item"
@@ -2678,22 +2690,61 @@ export function MyModsPage() {
                       <button
                         key={cat}
                         className="context-menu__item"
-                        onClick={() => {
-                          // 批量「加上」：基于每个 Mod 自己当前的分类标签追加（不动它其余的标签）
-                          // 这里要连细分标签一起保留，否则批量加大类会把细分冲掉
-                          selectedMods.forEach((modName) => {
-                            const cur = (mods.find((m) => m.name === modName)?.tags || []).filter(
-                              (t) => isPickableTag(t, customTags)
-                            );
-                            if (!cur.includes(cat)) void setModTags(modName, [...cur, cat]);
-                          });
-                          setSelectedMods(new Set());
-                          setContextMenu(null);
-                        }}
+                        onClick={() => applyTagToSelected(cat)}
                       >
                         {cat}
                       </button>
                     ))}
+
+                    {/* ── 我的标签（批量）：收藏 + 自建标签一次打到所有选中 ── */}
+                    <div className="context-menu__submenu-divider" />
+                    <div className="context-menu__submenu-hint">我的标签</div>
+                    <button
+                      className="context-menu__item"
+                      onClick={() => applyTagToSelected(FAVORITE_TAG)}
+                    >
+                      <span className="context-menu__tag-fav">我的最爱</span>
+                    </button>
+                    {customTags.length === 0 && menuTagDraft === null && (
+                      <div className="context-menu__empty">还没有自建标签</div>
+                    )}
+                    {customTags.map((tag) => (
+                      <button
+                        key={tag}
+                        className="context-menu__item"
+                        onClick={() => applyTagToSelected(tag)}
+                      >
+                        <span className="context-menu__tag-custom">{tag}</span>
+                      </button>
+                    ))}
+                    {menuTagDraft === null ? (
+                      <button
+                        className="context-menu__item context-menu__item--new"
+                        onClick={() => setMenuTagDraft('')}
+                      >
+                        ＋ 新建标签…
+                      </button>
+                    ) : (
+                      <input
+                        className="context-menu__tag-input"
+                        autoFocus
+                        maxLength={16}
+                        value={menuTagDraft}
+                        placeholder="标签名，回车确认"
+                        onChange={(e) => setMenuTagDraft(e.target.value)}
+                        onKeyDown={async (e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const created = await createCustomTag(menuTagDraft.trim());
+                            setMenuTagDraft(null);
+                            if (created) applyTagToSelected(created);
+                          } else if (e.key === 'Escape') {
+                            e.preventDefault();
+                            setMenuTagDraft(null);
+                          }
+                        }}
+                      />
+                    )}
                   </div>
                 </div>
               )}
