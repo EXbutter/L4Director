@@ -1231,8 +1231,8 @@
 // 一屏几十张卡片同时插值，每帧要重绘几十个大模糊，帧率会从 200 掉到 90（MyModsPage 踩过）。
 
 @keyframes wk-section-in {
-  from { opacity: 0; transform: translate3d(0, 12px, 0); }
-  to { opacity: 1; transform: none; }
+  from { transform: translate3d(0, 12px, 0); }
+  to { transform: none; }
 }
 
 @keyframes wk-card-in {

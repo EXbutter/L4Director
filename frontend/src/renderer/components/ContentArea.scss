@@ -149,13 +149,14 @@
 //
 // 只在页面容器按 currentPage 重新挂载时跑一次；搜索/筛选等状态变化不会让整页再抖。
 // 用 backwards 而不是 both：动画结束后 transform 归零为 none，滚动容器保持合成层快速滚动。
+//
+// 只做**位移**、不做透明度：淡入会让内容短暂变透明、露出深色底，深色主题下像「眼前一黑」，
+// 观感很差。纯上浮则内容始终可见，只是各自轻轻「落位」，同样有层次但不闪黑。
 @keyframes sectionRise {
   from {
-    opacity: 0;
     transform: translate3d(0, 12px, 0);
   }
   to {
-    opacity: 1;
     transform: translate3d(0, 0, 0);
   }
 }
