@@ -46,14 +46,17 @@ function fmtBytes(n: number): string {
  * 原生 <select> 展开时弹的是操作系统列表（白底、系统字体、位置由 OS 决定），
  * 和整套主题 UI 完全两套观感 —— 这里换成自绘菜单（对齐工坊页 WkDropdown 的样式）。
  * 版本列表可能很长（SourceMod 有几十个滚动构建），菜单限高 + 内部滚动。
+ * 传入 installedVersion 时，菜单里会标出「当前已安装」的那一项，方便一眼看出要换到哪个。
  */
 function VersionSelect({
   versions,
   selected,
+  installedVersion,
   onSelect,
 }: {
   versions: { version: string; tag: string; size: number }[];
   selected: string | null;
+  installedVersion?: string | null;
   onSelect: (version: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -99,19 +102,23 @@ function VersionSelect({
             <div className="tool-dd__menu" role="listbox">
               {versions.map((v) => {
                 const on = v.version === current;
+                const isInstalled = v.version === installedVersion;
                 return (
                   <button
                     key={v.tag}
                     type="button"
                     role="option"
                     aria-selected={on}
-                    className={`tool-dd__opt${on ? ' active' : ''}`}
+                    className={`tool-dd__opt${on ? ' active' : ''}${isInstalled ? ' is-installed' : ''}`}
                     onClick={() => {
                       onSelect(v.version);
                       setOpen(false);
                     }}
                   >
-                    <span>{v.version}{v.size ? `（${fmtBytes(v.size)}）` : ''}</span>
+                    <span>
+                      {v.version}{v.size ? `（${fmtBytes(v.size)}）` : ''}
+                      {isInstalled && <em className="tool-dd__installed">已安装</em>}
+                    </span>
                     {on && (
                       <svg className="tool-dd__check" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                         <path d="M20 6L9 17l-5-5" />
@@ -132,7 +139,7 @@ function VersionSelect({
 function EightPlayersCard() {
   const {
     eightPlayersInfo, fetchEightPlayers, installEightPlayers, uninstallEightPlayers, cancelEightPlayers,
-    fetchEightPlayersVersions, selectEightPlayersVersion,
+    fetchEightPlayersVersions, selectEightPlayersVersion, switchEightPlayersSourcemod,
   } = useStore(
     useShallow((s) => ({
       eightPlayersInfo: s.eightPlayersInfo,
@@ -142,6 +149,7 @@ function EightPlayersCard() {
       cancelEightPlayers: s.cancelEightPlayers,
       fetchEightPlayersVersions: s.fetchEightPlayersVersions,
       selectEightPlayersVersion: s.selectEightPlayersVersion,
+      switchEightPlayersSourcemod: s.switchEightPlayersSourcemod,
     })),
   );
 
@@ -166,6 +174,9 @@ function EightPlayersCard() {
   const phase = info?.phase || 'idle';
   const hasGame = !!info?.vpk_path;
   const progress = info && info.percent >= 0 ? Math.min(100, info.percent) : null;
+  // 是否选中了一个「与当前已装不同」的 SourceMod 版本 → 需要「更换版本」
+  const selectedSm = info?.selected_version || null;
+  const canSwitchVersion = smInstalled && !!smVersion && !!selectedSm && selectedSm !== smVersion;
 
   const handleInstall = async () => {
     if (busy) return;
@@ -187,6 +198,26 @@ function EightPlayersCard() {
     });
     if (!ok) return;
     const err = await installEightPlayers();
+    if (!err) void fetchEightPlayers();
+  };
+
+  // 已安装时「更换 SourceMod 版本」：只重装 SourceMod，不重下 VPK / 不重装其它组件
+  const handleSwitchVersion = async () => {
+    if (busy || !canSwitchVersion) return;
+    const ok = await confirmDialog({
+      title: '更换 SourceMod 版本',
+      tone: 'warning',
+      description: (
+        <>
+          将 SourceMod 从 <strong>{smVersion}</strong> 更换为 <strong>{selectedSm}</strong>。
+          其余组件（8 人 Mod VPK / MetaMod / l4dtoolz / l4d2_rmc / 配置）保持不变，只重装 SourceMod。
+        </>
+      ),
+      note: '写前会备份；若游戏运行中请先退出，插件 DLL 被占用会导致写入失败。',
+      confirmText: '更换版本',
+    });
+    if (!ok) return;
+    const err = await switchEightPlayersSourcemod();
     if (!err) void fetchEightPlayers();
   };
 
@@ -239,6 +270,7 @@ function EightPlayersCard() {
             <VersionSelect
               versions={info?.versions || []}
               selected={info?.selected_version || null}
+              installedVersion={smVersion}
               onSelect={(v) => void selectEightPlayersVersion(v)}
             />
           </>
@@ -293,9 +325,21 @@ function EightPlayersCard() {
             一键安装
           </button>
         ) : (
-          <button className="tool-btn" onClick={() => void handleUninstall()} disabled={busy}>
-            卸载
-          </button>
+          <>
+            {canSwitchVersion && (
+              <button
+                className="tool-btn tool-btn--primary"
+                onClick={() => void handleSwitchVersion()}
+                disabled={busy}
+                title={`将 SourceMod 从 ${smVersion} 更换为 ${selectedSm}`}
+              >
+                更换版本
+              </button>
+            )}
+            <button className="tool-btn" onClick={() => void handleUninstall()} disabled={busy}>
+              卸载
+            </button>
+          </>
         )}
         <span className="tool-card__footnote">
           8 人 Mod + SourceMod 最新稳定版 + 联机配置，全程备份可回退。
@@ -335,6 +379,9 @@ function DxvkCard() {
   const phase = info?.phase || 'idle';
   const hasGame = !!info?.bin_dir;
   const progress = info && info.percent >= 0 ? Math.min(100, info.percent) : null;
+  // 选中了与当前已装不同的 DXVK 版本 → 需要「更换版本」
+  const selectedDxvk = info?.selected_version || null;
+  const canSwitchVersion = !!installed && !!selectedDxvk && selectedDxvk !== installed;
 
   const handleInstall = async () => {
     if (busy) return;
@@ -349,6 +396,26 @@ function DxvkCard() {
       ),
       note: '安装前会先备份同目录下已有的同名 DLL；卸载可还原。若游戏运行中请先退出。',
       confirmText: '开始安装',
+    });
+    if (!ok) return;
+    const err = await installDxvk();
+    if (!err) void fetchDxvk();
+  };
+
+  // 已安装时「更换 DXVK 版本」：复用安装流程，重新下载并覆盖 DLL（安装前仍会备份）
+  const handleSwitchVersion = async () => {
+    if (busy || !canSwitchVersion) return;
+    const ok = await confirmDialog({
+      title: '更换 DXVK 版本',
+      tone: 'warning',
+      description: (
+        <>
+          将 DXVK 从 <strong>{installed}</strong> 更换为 <strong>{selectedDxvk}</strong>。
+          会重新下载并覆盖 <code>d3d9.dll / dxgi.dll</code> 等 DLL。
+        </>
+      ),
+      note: '覆盖前会先备份当前 DLL；卸载可还原。若游戏运行中请先退出。',
+      confirmText: '更换版本',
     });
     if (!ok) return;
     const err = await installDxvk();
@@ -397,6 +464,7 @@ function DxvkCard() {
         <VersionSelect
           versions={info?.versions || []}
           selected={info?.selected_version || null}
+          installedVersion={installed}
           onSelect={(v) => void selectDxvkVersion(v)}
         />
 
@@ -446,13 +514,25 @@ function DxvkCard() {
             一键安装
           </button>
         ) : (
-          <button
-            className="tool-btn"
-            onClick={() => void handleUninstall()}
-            disabled={busy}
-          >
-            卸载
-          </button>
+          <>
+            {canSwitchVersion && (
+              <button
+                className="tool-btn tool-btn--primary"
+                onClick={() => void handleSwitchVersion()}
+                disabled={busy}
+                title={`将 DXVK 从 ${installed} 更换为 ${selectedDxvk}`}
+              >
+                更换版本
+              </button>
+            )}
+            <button
+              className="tool-btn"
+              onClick={() => void handleUninstall()}
+              disabled={busy}
+            >
+              卸载
+            </button>
+          </>
         )}
         <span className="tool-card__footnote">
           安装前自动备份原 DLL；卸载从备份还原，绝不删除你的文件。

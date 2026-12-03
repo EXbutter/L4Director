@@ -89,6 +89,15 @@ def eight_players_install():
     return result
 
 
+@router.post("/api/tools/eight-players/switch-sourcemod")
+def eight_players_switch_sourcemod():
+    """已安装时只换 SourceMod 版本（不重下 VPK / 不重装其它组件）。"""
+    result = eight_players.start_sourcemod_switch()
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error", "无法更换 SourceMod 版本"))
+    return result
+
+
 @router.post("/api/tools/eight-players/uninstall")
 def eight_players_uninstall():
     """卸载 8 人 Mod 并还原配置。"""

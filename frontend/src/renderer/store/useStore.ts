@@ -614,6 +614,7 @@ interface AppState {
   cancelEightPlayers: () => Promise<void>;
   fetchEightPlayersVersions: () => Promise<void>;
   selectEightPlayersVersion: (version: string) => Promise<void>;
+  switchEightPlayersSourcemod: () => Promise<string | null>;
 }
 
 // ===== v1.4.0「工具 · DXVK」=====
@@ -2152,6 +2153,22 @@ export const useStore = create<AppState>((set, get) => ({
       if (current) set({ eightPlayersInfo: { ...current, selected_version: version } });
     } catch {
       showToast('无法连接到后端服务', 'error');
+    }
+  },
+  switchEightPlayersSourcemod: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/tools/eight-players/switch-sourcemod`, { method: 'POST' });
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        const msg = data?.detail || '更换版本失败';
+        showToast(msg, 'error');
+        return msg;
+      }
+      return null;
+    } catch {
+      const msg = '无法连接到后端服务';
+      showToast(msg, 'error');
+      return msg;
     }
   },
 

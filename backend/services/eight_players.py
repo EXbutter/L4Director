@@ -1089,6 +1089,56 @@ def _install_worker(vpk: Path):
         _state.set(busy=False)
 
 
+def start_sourcemod_switch() -> dict:
+    """已安装时「只换 SourceMod 版本」：下载并重装 SourceMod，不碰 VPK/MetaMod/l4dtoolz/rmc/配置。
+
+    与 start_install 的区别：start_install 会重新下载 8 人 Mod VPK、重装 MetaMod、
+    重写配置等全套流程（切换 SourceMod 版本不需要这些，重复下载 VPK 纯属浪费）。
+    """
+    with _state.lock:
+        if _state.busy:
+            return {"ok": False, "error": "正在操作中，请稍候"}
+    a = addons_dir()
+    if not a:
+        return {"ok": False, "error": "找不到 addons 目录，请先配置 Addons 目录"}
+    try:
+        from services.game_process import detect_game_process
+        running, _pid = detect_game_process()
+        if running:
+            return {"ok": False, "error": "游戏正在运行，请先完全退出 L4D2 再更换（插件 DLL 会被游戏占用导致写入失败）"}
+    except Exception:
+        pass
+
+    version = _state.snapshot()["selected_version"] or ""
+    if not version:
+        return {"ok": False, "error": "还没选择要更换到哪个版本"}
+
+    _state.begin()
+    threading.Thread(target=_sourcemod_switch_worker, args=(version,), daemon=True, name="8p-sm-switch").start()
+    return {"ok": True}
+
+
+def _sourcemod_switch_worker(version: str):
+    import tempfile
+    try:
+        _state.set(phase="fetch")
+        url = _best_download_url(version)
+        tmpdir = Path(tempfile.mkdtemp(prefix="l4d2-sourcemod-switch-"))
+        try:
+            archive = tmpdir / "sourcemod.zip"
+            _download_sourcemod({"url": url, "size": 0}, archive)
+            _install_sourcemod(archive, version)
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+        _state.set(phase="done", percent=100.0)
+    except _Cancelled:
+        _state.set(phase="idle", error=None)
+    except Exception as e:
+        _state.set(phase="error", error=str(e))
+    finally:
+        _state.set(busy=False)
+
+
 def start_uninstall() -> dict:
     with _state.lock:
         if _state.busy:

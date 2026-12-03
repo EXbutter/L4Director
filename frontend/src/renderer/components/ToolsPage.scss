@@ -144,6 +144,18 @@
     height: 13px;
     flex: none;
   }
+
+  &__installed {
+    margin-left: 8px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--accent-text);
+    font-size: 10.5px;
+    font-style: normal;
+    font-weight: 600;
+    white-space: nowrap;
+  }
 }
 
 @keyframes toolDdIn {
