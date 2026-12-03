@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../store/useStore';
 import type { DiagnoseIssue, DiagnoseKpi } from '../store/useStore';
 import { confirmDialog } from './ConfirmDialog';
 import { VERSION_LABEL } from '../utils/appVersion';
+import { isCampaignMod } from '../utils/modRole';
+import { formatSize } from './workshop/types';
 import './HomePage.scss';
 
 /** severity 的中文徽标文案 */
@@ -90,6 +92,7 @@ export function HomePage() {
     fixAllSafe,
     scanning,
     status,
+    mods,
     gameState,
     setPage,
     backendConnected,
@@ -102,11 +105,26 @@ export function HomePage() {
       fixAllSafe: s.fixAllSafe,
       scanning: s.scanning,
       status: s.status,
+      mods: s.mods,
       gameState: s.gameState,
       setPage: s.setPage,
       backendConnected: s.backendConnected,
     }))
   );
+
+  // 存储占用：
+  //   启动占用 = 已启用 Mod 的载入大小（战役地图按需载入、不计入，与右下角容量胶囊同一口径）
+  //   Mod 总大小 = 素材库里所有 Mod 的总大小（含未启用、含地图）
+  const { totalSize, loadSize } = useMemo(() => {
+    let total = 0;
+    let load = 0;
+    for (const m of mods) {
+      const b = m.size_bytes || 0;
+      total += b;
+      if (m.enabled && !isCampaignMod(m)) load += b;
+    }
+    return { totalSize: total, loadSize: load };
+  }, [mods]);
 
   // 展开中的问题卡 id 集合
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -433,6 +451,24 @@ export function HomePage() {
                         <span className="home-kpi__label">暂无数据</span>
                       </div>
                     ))}
+
+              {/* 存储占用：已启用 Mod 载入大小 + 素材库里全部 Mod 总大小 */}
+              <div
+                className="home-kpi home-kpi--size"
+                title="启动占用：已启用 Mod 的载入大小（战役地图按需载入、不计入）"
+              >
+                <span className="home-kpi__dot" />
+                <span className="home-kpi__num">{formatSize(loadSize)}</span>
+                <span className="home-kpi__label">启动占用</span>
+              </div>
+              <div
+                className="home-kpi home-kpi--size"
+                title="Mod 总大小：素材库里所有 Mod 的总大小（含未启用与地图）"
+              >
+                <span className="home-kpi__dot" />
+                <span className="home-kpi__num">{formatSize(totalSize)}</span>
+                <span className="home-kpi__label">Mod 总大小</span>
+              </div>
             </div>
           </section>
 
