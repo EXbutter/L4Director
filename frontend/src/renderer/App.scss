@@ -257,20 +257,35 @@
 //   App 里的 border-radius:14px 从来没生效过。）
 
 // === Page Transition ===
-// 不再整页位移。以前是整块 .page-transition-wrapper 从左侧滑入（-80px→0），
-// 主页这种内容少、区块大的页面看起来就是「一整块板子横着推进来」，很生硬、也没层次。
-// 现在把入场交给**内容区各顶层区块**（见 ContentArea.scss 的 sectionRise 错峰浮现）：
-// 每一块自己淡入上浮、错峰出现，翻页时能看清内容的层次，而不是整页一起平移。
+// 只做位移、不做透明度/缩放：
+// 加了 opacity 会让后代里所有 backdrop-filter（毛玻璃面板）进入“组不透明度”合成路径，
+// 切页的 0.3s 内会看到透明度突变；scale 还会让每个毛玻璃元素逐帧重新栅格化（卡顿）。
 //
-// 为什么不做整页 opacity/scale：opacity 会让后代所有 backdrop-filter（毛玻璃面板）
-// 进入「组不透明度」合成路径，切页瞬间透明度突变；scale 会让每个毛玻璃元素逐帧重栅格（卡顿）。
-// 交给各区块各自 fade 就没有这个问题（每块只是自己的小合成组）。
+// 方向：统一「从左往右」。主内容从侧边栏那一侧滑出来（左边缘被裁切 → 一路推到原位），
+// 视觉上像被侧边栏「推」进来，和左侧导航的点击动作连成一条线，
+// 比单纯从下方浮起更像是「从这里点开的东西」。
+@keyframes pageInFromSidebar {
+  from {
+    transform: translate3d(-80px, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
 
 .page-transition-wrapper {
   flex: 1;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  // 起点在左边缘外侧（被容器裁掉），一路推到原位 —— 看起来就是「从侧边栏那边推出来」。
+  // 缓动特意不用「起步就蹿到底」的 ease-out（那种曲线 100ms 就走完 84%，肉眼只剩一帧闪动），
+  // 换成前段略缓、后段收尾的 (0.32, 0.1, 0.2, 1)：100ms 约走一半，能看清方向。
+  // 用 backwards 而不是 both：both 会把最后一帧的 transform: translate3d(0,0,0) 永久留在元素上，
+  // 而带 transform 的祖先会让里面那个滚动容器（.content-area）失去快速滚动的合成路径，
+  // 滚动时每帧都要主线程重绘 —— 实测帧率会从 200 掉到 120。
+  // 动画结束后 transform 归一为 none，视觉上完全等价（都是零位移）。
+  animation: pageInFromSidebar 0.4s cubic-bezier(0.32, 0.1, 0.2, 1) backwards;
 }
 
 // 按需加载页面的占位：用与主区域一致的画布，避免 chunk 加载瞬间闪白（暗色下也一致）

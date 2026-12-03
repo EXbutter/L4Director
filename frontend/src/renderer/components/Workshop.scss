@@ -29,8 +29,10 @@
   background: var(--bg-card);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  // 区块入场：和内容页（ContentArea.scss 的 sectionRise）保持同一套「淡入 + 轻微上浮」，
-  // 不再是横向推入 —— 整页也不再横滑，统一成内容自下而上浮现、错峰出现。
+  // 区块入场：和内容页（ContentArea.scss 的 sectionRise）同一组参数 ——
+  // 0.4s、--ease-soft、从左侧 20px 处推入。整页本身已经从侧边栏方向滑进来
+  // （App.scss 的 pageInFromSidebar），区块再各补一小段同方向位移，
+  // 看起来是同一股力推过来的，而不是「整块板子晃一下」。
   animation: wk-section-in 0.4s var(--ease-soft) backwards;
 }
 
@@ -1231,8 +1233,8 @@
 // 一屏几十张卡片同时插值，每帧要重绘几十个大模糊，帧率会从 200 掉到 90（MyModsPage 踩过）。
 
 @keyframes wk-section-in {
-  from { transform: translate3d(0, 12px, 0); }
-  to { transform: none; }
+  from { opacity: 0; transform: translate3d(-20px, 0, 0); }
+  to { opacity: 1; transform: none; }
 }
 
 @keyframes wk-card-in {
