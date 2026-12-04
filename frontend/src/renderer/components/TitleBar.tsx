@@ -47,13 +47,30 @@ function FpsMeter() {
 }
 
 export function TitleBar() {
-  // 只订阅这五个字段（以前是 `useStore()` 整店订阅：扫描进度、工坊轮询、
+  // 只订阅这几个字段（以前是 `useStore()` 整店订阅：扫描进度、工坊轮询、
   // Mod 列表变化都会重渲染标题栏）。这里全是原始值/稳定引用，无需 useShallow。
-  const theme = useStore((s) => s.theme);
   const toggleTheme = useStore((s) => s.toggleTheme);
   const isMaximized = useStore((s) => s.isMaximized);
   const setMaximized = useStore((s) => s.setMaximized);
   const showFps = useStore((s) => s.showFps);
+
+  // 日/夜图标必须跟随「实际显示的主题」（<html data-theme>），而不是 store.theme。
+  // store.theme 在点击瞬间就更新；但 data-theme 要等主题切换过渡（快照交叉淡入）
+  // 真正翻转时才更新。若图标直接绑 store.theme，会先闪成新图标 → 被旧主题快照
+  // 盖回旧图标 → 随淡入又变回新图标，这就是点击时看到的「来回闪烁」。
+  const [iconTheme, setIconTheme] = useState<'light' | 'dark'>(() =>
+    document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'
+  );
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const sync = () =>
+      setIconTheme(root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     window.electronAPI?.onMaximized((maximized: boolean) => {
@@ -82,9 +99,9 @@ export function TitleBar() {
         <button
           className="titlebar-btn titlebar-theme"
           onClick={toggleTheme}
-          title={theme === 'light' ? '切换到暗色主题' : '切换到亮色主题'}
+          title={iconTheme === 'light' ? '切换到暗色主题' : '切换到亮色主题'}
         >
-          {theme === 'light' ? (
+          {iconTheme === 'light' ? (
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" />
             </svg>

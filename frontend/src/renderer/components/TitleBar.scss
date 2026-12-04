@@ -2,12 +2,12 @@
   display: flex;
   align-items: center;
   height: var(--titlebar-height);
-  // PCL 顶部：亮蓝底
+  // Keep the title strip distinct from the white workspace canvas.
   background: var(--titlebar-bg);
   position: relative;
   z-index: 100;
   flex-shrink: 0;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  border-bottom: 1px solid var(--border-color);
 
   &-drag {
     flex: 1;
@@ -50,9 +50,11 @@
   &-brand {
     display: block;
     height: 20px;
-    width: auto;
+    width: 94px;
+    min-width: 94px;
     color: var(--titlebar-fg);
     flex: none;
+    overflow: visible;
   }
 
   &-actions {
@@ -97,14 +99,8 @@
     width: 42px;
     margin-right: 4px;
 
-    // 日/夜图标：悬停时转一点角度并放大，像被「拧」了一下
-    svg {
-      transition: transform 0.4s var(--ease-spring);
-    }
-
-    &:hover svg {
-      transform: rotate(-18deg) scale(1.08);
-    }
+    // Keep the icon stationary when React swaps the sun and moon SVGs.
+    svg { animation: none; }
   }
 
   // 实时 FPS 指示器（设置 → 调试 中开启）
@@ -159,3 +155,4 @@
     }
   }
 }
+
