@@ -277,9 +277,8 @@
 //   App 里的 border-radius:14px 从来没生效过。）
 
 // === Page Transition ===
-// 只做位移、不做透明度/缩放：
-// 加了 opacity 会让后代里所有 backdrop-filter（毛玻璃面板）进入“组不透明度”合成路径，
-// 切页的 0.3s 内会看到透明度突变；scale 还会让每个毛玻璃元素逐帧重新栅格化（卡顿）。
+// 页面容器只位移。对包含 backdrop-filter 与半透明表面的页面应用 opacity，
+// 浏览器会先把整页合成为一层再混合，导致过渡期看起来更淡，结束后恢复原透明度。
 //
 // 方向：统一「从左往右」。主内容从侧边栏那一侧滑出来（左边缘被裁切 → 一路推到原位），
 // 视觉上像被侧边栏「推」进来，和左侧导航的点击动作连成一条线，
@@ -288,12 +287,10 @@
   from {
     transform: translate3d(-18px, 0, 0);
     clip-path: inset(0 0 0 0 round 0);
-    opacity: 0.985;
   }
   to {
     transform: translate3d(0, 0, 0);
     clip-path: inset(0);
-    opacity: 1;
   }
 }
 
