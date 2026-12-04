@@ -679,64 +679,70 @@ export function PacksPage() {
 
   return (
     <div className="content-area">
-      <ToolBar
-        searchPlaceholder="搜索整合包..."
-        sortOptions={sortOptions}
-        defaultSort="name-asc"
-        onSearchChange={setSearch}
-        onSortChange={setSortBy}
-        onRefresh={refreshAll}
-        viewMode={viewMode}
-        onViewModeChange={changeViewMode}
-      />
+      {/* 进入单个整合包详情后隐藏「搜索整合包」顶部栏和「整合包」页头，
+          详情页有自己的返回按钮和包内筛选栏，这两块留着会造成「列表工具 + 详情工具」叠两层 */}
+      {!selectedPack && (
+        <>
+          <ToolBar
+            searchPlaceholder="搜索整合包..."
+            sortOptions={sortOptions}
+            defaultSort="name-asc"
+            onSearchChange={setSearch}
+            onSortChange={setSortBy}
+            onRefresh={refreshAll}
+            viewMode={viewMode}
+            onViewModeChange={changeViewMode}
+          />
       
-      <div className="packs-pagebar">
-        <div className="packs-pagebar__intro">
-          <div className="packs-kicker">Library</div>
-          <h1 className="packs-pagebar__title">整合包</h1>
-          <p className="packs-pagebar__sub">把一组 Mod 存成场景，一键切换整套启停</p>
-        </div>
-        <div className="packs-pagebar__acts">
-          <button
-            className="packs-btn-ghost"
-            onClick={openImportModal}
-            title={
-              enabledMods.length > 0
-                ? `把当前已启用的 ${enabledMods.length} 个 Mod 归入一个新整合包`
-                : '当前没有已启用的 Mod'
-            }
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 002 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z" />
-              <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-              <line x1="12" y1="22.08" x2="12" y2="12" />
-            </svg>
-            导入已启用 Mod
-            {enabledMods.length > 0 && (
-              <span className="packs-btn-ghost__badge">{enabledMods.length}</span>
-            )}
-          </button>
-          <button
-            className="packs-btn-ghost"
-            onClick={handleImportZip}
-            disabled={importingZip}
-            title="从 .zip 整合包文件导入（「导出整合包」得到的 ZIP 可直接导回）"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
-              <polyline points="17 8 12 3 7 8" />
-              <line x1="12" y1="3" x2="12" y2="15" />
-            </svg>
-            {importingZip ? '导入中…' : '导入整合包'}
-          </button>
-          <button className="packs-btn-primary" onClick={() => setShowCreateModal(true)}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            新建整合包
-          </button>
-        </div>
-      </div>
+          <div className="packs-pagebar">
+            <div className="packs-pagebar__intro">
+              <div className="packs-kicker">Library</div>
+              <h1 className="packs-pagebar__title">整合包</h1>
+              <p className="packs-pagebar__sub">把一组 Mod 存成场景，一键切换整套启停</p>
+            </div>
+            <div className="packs-pagebar__acts">
+              <button
+                className="packs-btn-ghost"
+                onClick={openImportModal}
+                title={
+                  enabledMods.length > 0
+                    ? `把当前已启用的 ${enabledMods.length} 个 Mod 归入一个新整合包`
+                    : '当前没有已启用的 Mod'
+                }
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 002 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z" />
+                  <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                  <line x1="12" y1="22.08" x2="12" y2="12" />
+                </svg>
+                导入已启用 Mod
+                {enabledMods.length > 0 && (
+                  <span className="packs-btn-ghost__badge">{enabledMods.length}</span>
+                )}
+              </button>
+              <button
+                className="packs-btn-ghost"
+                onClick={handleImportZip}
+                disabled={importingZip}
+                title="从 .zip 整合包文件导入（「导出整合包」得到的 ZIP 可直接导回）"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+                {importingZip ? '导入中…' : '导入整合包'}
+              </button>
+              <button className="packs-btn-primary" onClick={() => setShowCreateModal(true)}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                新建整合包
+              </button>
+            </div>
+          </div>
+        </>
+      )}
 
       {selectedPack ? (
         <div className="pack-detail">
