@@ -535,7 +535,7 @@ export function MyModsPage() {
     deleteMods, deleteConfirmMod, setDeleteConfirmMod, confirmDeleteMod, renameModDisplayName,
     getModDisplayName, setModTags, customTags, createCustomTag, deleteCustomTag,
     workshopUpdates, checkWorkshopUpdates, cancelWorkshopCheck, applyWorkshopUpdates,
-    fetchAddonlistOrder, reorderAddonlist,
+    fetchAddonlistOrder, reorderAddonlist, applyModMix,
   } = useStore(useShallow((s) => ({
     mods: s.mods, packs: s.packs, fetchMods: s.fetchMods, refreshAll: s.refreshAll,
     fetchModsSilently: s.fetchModsSilently,
@@ -549,6 +549,7 @@ export function MyModsPage() {
     workshopUpdates: s.workshopUpdates, checkWorkshopUpdates: s.checkWorkshopUpdates,
     cancelWorkshopCheck: s.cancelWorkshopCheck, applyWorkshopUpdates: s.applyWorkshopUpdates,
     fetchAddonlistOrder: s.fetchAddonlistOrder, reorderAddonlist: s.reorderAddonlist,
+    applyModMix: s.applyModMix,
   })));
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState('name-asc');
@@ -592,6 +593,8 @@ export function MyModsPage() {
   const [fillingAddonlist, setFillingAddonlist] = useState(false);
   /** 「同步 Steam 订阅」正在拉订阅列表（首次要几秒） */
   const [syncingSubs, setSyncingSubs] = useState(false);
+  /** 「一键启用/禁用当前筛选」正在批量写 addonlist */
+  const [togglingFiltered, setTogglingFiltered] = useState(false);
   /** 加载顺序面板：开关 / 当前顺序 / 拖拽目标 */
   const [orderOpen, setOrderOpen] = useState(false);
   const [orderClosing, setOrderClosing] = useState(false);
@@ -1201,6 +1204,40 @@ export function MyModsPage() {
     setUpdateFilter(false);
     setFullSetFilter(false);
   }, []);
+
+  /**
+   * 一键启用/禁用「当前筛选」：把筛选结果里所有 Mod 一次性翻到相反状态。
+   *
+   * 方向判断：只要结果里还有「未启用」的，就朝「启用」走（全开）；否则全禁。
+   * 交给 applyModMix → 后端 set_mods_states，一次读写 addonlist.txt，绝不循环 toggle。
+   */
+  const toggleFilteredEnabled = useCallback(async () => {
+    if (togglingFiltered || filtered.length === 0) return;
+    const allEnabled = filtered.every((m) => m.enabled);
+    const enable = !allEnabled;
+    // 只改状态确实不同的那些，避免无谓写盘；缺失/同名的交给后端按归一化名匹配
+    const targets = filtered.filter((m) => m.enabled !== enable);
+    if (targets.length === 0) {
+      showToast(enable ? '当前筛选里的 Mod 已经全部启用' : '当前筛选里的 Mod 已经全部禁用', 'info');
+      return;
+    }
+    setTogglingFiltered(true);
+    try {
+      const result = await applyModMix(
+        enable ? targets.map((m) => m.name) : [],
+        enable ? [] : targets.map((m) => m.name),
+      );
+      if (result) {
+        showToast(
+          `${enable ? '启用' : '禁用'}了 ${result.changed} 个 Mod${result.missing.length ? `，${result.missing.length} 个没找到` : ''}`,
+          result.writeError ? 'warning' : 'success',
+        );
+        if (result.writeError) showToast(result.writeError, 'warning');
+      }
+    } finally {
+      setTogglingFiltered(false);
+    }
+  }, [togglingFiltered, filtered, applyModMix]);
 
   /**
    * 新建自定义标签。
@@ -1994,6 +2031,26 @@ export function MyModsPage() {
                 <path d="m4 4 5 5" strokeLinecap="round" />
               </svg>
               一键混搭
+            </button>
+            <button
+              className="filter-panel__check"
+              onClick={() => void toggleFilteredEnabled()}
+              disabled={togglingFiltered || filtered.length === 0}
+              title={
+                '把「当前筛选」里的 Mod 一次性翻转启用状态：\n'
+                + '只要还有未启用的就全部启用，全部已启用就全部禁用。\n'
+                + `（当前命中 ${filtered.length} 个，一次写回 addonlist.txt，不逐个切换）`
+              }
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="12" height="12" aria-hidden="true">
+                <path d="M8 6h12M8 12h12M8 18h12" strokeLinecap="round" />
+                <path d="M3 6h.01M3 12h.01M3 18h.01" strokeLinecap="round" strokeWidth="3" />
+              </svg>
+              {togglingFiltered
+                ? '切换中…'
+                : filtered.every((m) => m.enabled) && filtered.length > 0
+                  ? `禁用当前筛选 ${filtered.length}`
+                  : `启用当前筛选 ${filtered.length}`}
             </button>
             {activeFilterCount > 0 && (
               <button className="filter-panel__clear" onClick={resetFilters} title="清空类型、状态、问题上的筛选">
