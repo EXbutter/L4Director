@@ -47,6 +47,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
@@ -71,6 +72,13 @@ HTML_MIN_INTERVAL = 1.2      # 两次抓网页之间的最小间隔，避免被�
 CACHE_TTL = 480.0            # 8 分钟
 CACHE_MAX = 60
 
+# 一次工坊接口请求的总时间预算（秒）。QueryFiles 两条线各有一个 20s 的 urllib
+# timeout，两条线串行 + 每线的多个 IP 试下来，最坏能拖一两分钟 —— 而 browse 是
+# 同步端点，跑在 FastAPI 的 anyio 线程池里，这个池本地 Mod 的扫描/封面也共用，
+# 一旦占满，整个界面就「卡」。给整次调用封顶，超时立刻报错而不是无限等。
+BROWSE_TIMEOUT = 12.0
+
+
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
 
@@ -85,6 +93,27 @@ _OPENER = urllib.request.build_opener(
 )
 
 _lock = threading.RLock()
+
+# 工坊接口专用线程池：QueryFiles / GetDetails / 抓网页这些联网操作都跑在这里，
+# 与本地 Mod 扫描、封面读取共用的 anyio 线程池隔开。即便 Steam 接口慢/黑洞，
+# 占的也是这里独立的小池子，不会把整个后端（进而把界面）拖卡。
+_WORKERS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="ws-browse")
+
+
+def _run_off_main(fn, timeout: float):
+    """把一次联网调用丢进专用线程池，并给它一个总时间预算。
+
+    返回 (是否超时, 结果或异常)。超时后线程仍在池里自行结束，这里不等它；
+    接口层面立刻把「超时」翻译成一句能照做的话，界面不会被拖着转圈。
+    """
+    fut = _WORKERS.submit(fn)
+    try:
+        return False, fut.result(timeout=timeout)
+    except FuturesTimeoutError:
+        return True, None
+    except Exception as e:  # noqa: BLE001
+        return False, e
+
 
 
 class WorkshopError(Exception):
@@ -678,7 +707,17 @@ def browse(filters: dict, page_token: str = '', addons_path: Optional[str] = Non
     key = get_api_key()
     if key:
         cursor = '' if page_token in ('', '0') else page_token
-        resp, host = _query_files(key, page_size=API_PAGE_SIZE, cursor=cursor, filters=filters)
+        timed_out, result = _run_off_main(
+            lambda: _query_files(key, page_size=API_PAGE_SIZE, cursor=cursor, filters=filters),
+            BROWSE_TIMEOUT,
+        )
+        if timed_out:
+            raise WorkshopError('Steam 接口响应太慢，已超时。稍后再试，或换个网络 / 关掉代理')
+        if isinstance(result, WorkshopError):
+            raise result
+        if isinstance(result, Exception):
+            raise WorkshopError(redact(f'Steam 接口请求失败：{type(result).__name__}'))
+        resp, host = result
         raw_items = resp.get('publishedfiledetails') or []
         items = [_normalize(x) for x in raw_items]
         items = [x for x in items if x['id'] and not x['banned']]
@@ -694,7 +733,14 @@ def browse(filters: dict, page_token: str = '', addons_path: Optional[str] = Non
         }
     else:
         page = _num(page_token) or 1
-        ids = _html_browse(filters, page)
+        timed_out, ids_or_err = _run_off_main(lambda: _html_browse(filters, page), BROWSE_TIMEOUT)
+        if timed_out:
+            raise WorkshopError('工坊网页响应太慢，已超时。稍后再试，或到设置里填 Steam API Key 绕过网页')
+        if isinstance(ids_or_err, WorkshopError):
+            raise ids_or_err
+        if isinstance(ids_or_err, Exception):
+            raise WorkshopError(redact(f'工坊网页请求失败：{type(ids_or_err).__name__}'))
+        ids = ids_or_err
         items: list[dict] = []
         if ids:
             raw = fetch_details(ids)
@@ -841,7 +887,13 @@ def item_detail(wid: str, addons_path: Optional[str] = None) -> dict:
     if cached is not None:
         data = dict(cached)
     else:
-        raw = _detail_raw(wid)
+        timed_out, raw = _run_off_main(lambda: _detail_raw(wid), BROWSE_TIMEOUT)
+        if timed_out:
+            raise WorkshopError('Steam 接口响应太慢，已超时。稍后再试')
+        if isinstance(raw, WorkshopError):
+            raise raw
+        if isinstance(raw, Exception):
+            raise WorkshopError(redact(f'详情请求失败：{type(raw).__name__}'))
         if not raw:
             # _detail_raw 已经把 result != 1 的条目过滤掉了，走到这里就是查不到
             raise WorkshopError('这个条目在 Steam 上取不到（可能已下架、被作者隐藏，或 ID 不对）')
@@ -866,8 +918,18 @@ def verify_key(key: str) -> dict:
     if not _looks_like_key(key):
         raise WorkshopError('Key 格式不对：应该是 32 位十六进制字符')
     t0 = time.time()
-    resp, host = _query_files(key, page_size=1, cursor='', filters={'sort': 'trend'})
+    timed_out, result = _run_off_main(
+        lambda: _query_files(key, page_size=1, cursor='', filters={'sort': 'trend'}),
+        BROWSE_TIMEOUT,
+    )
     dt = time.time() - t0
+    if timed_out:
+        raise WorkshopError('Steam 接口响应太慢，已超时。稍后再试，或换个网络')
+    if isinstance(result, WorkshopError):
+        raise result
+    if isinstance(result, Exception):
+        raise WorkshopError(redact(f'Steam 接口请求失败：{type(result).__name__}'))
+    resp, host = result
     if resp.get('total') is None and not resp.get('publishedfiledetails'):
         raise WorkshopError('Key 被接受了，但没返回数据，稍后再试')
     return {

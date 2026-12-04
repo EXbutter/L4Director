@@ -255,7 +255,17 @@ async function buildThumbnail(
   maxWidth: number,
   maxHeight: number,
 ): Promise<PreparedThumbnail | null> {
-  const response = await fetch(src, { cache: 'force-cache' });
+  // 缩略图 fetch 必须带超时：工坊封面走的是 Steam CDN，一旦慢/黑洞，
+  // 这张图的 fetch 就会把转码槽位占死。后端代理已有 8s 总预算，这里再兜一层，
+  // 保证渲染进程这边也能及时认输（本地封面的优先调度见 getPreparedThumbnail）。
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 10000);
+  let response: Response;
+  try {
+    response = await fetch(src, { cache: 'force-cache', signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
   if (!response.ok) throw new Error(`缩略图请求失败: HTTP ${response.status}`);
   const blob = await response.blob();
   if (!blob.size) throw new Error('缩略图为空');
@@ -293,43 +303,108 @@ async function buildThumbnail(
   }
 }
 
-/**
- * 获取（带缓存）适合卡片显示的缩略图。
- *
- * @returns
- *   - `PreparedThumbnail`：使用转码后的静态小图；
- *   - `null`：原图尺寸与格式都无需处理，直接用原 URL 即可；
- *   - 抛错：网络 / 解码失败，调用方应回退到原 URL。
- */
+// ── 转码优先级调度 ──
+//
+// 本地 Mod 封面（/api/thumbnail…，读本地磁盘，快）和工坊封面
+// （/api/download/thumbnail…，走 Steam CDN，慢、易黑洞）共用这个转码闸门。
+// 以前是一个不分先后的单队列：工坊一页几十张就能把 4 个槽位和后面的队列全占满，
+// 本地 Mod 封面只能干等 —— 这正是「切到我的 Mod / 整合包后，本地封面还是被
+// 工坊封面拖住」的原因。
+//
+// 这里改成两级优先级队列：
+//   * 本地（high）永远排在工坊（low）前面；
+//   * 工坊最多只占 2 个槽，给本地至少留 2 个，本地请求一到就能立刻开跑；
+//   * 工坊请求带 3 分钟总超时（含排队等待），超时直接放弃落到占位图，
+//     不会无限积压在队列里。
+
 /** 同时在转码的缩略图数量上限，超出的排队。 */
 const MAX_CONCURRENT_PREPARE = 4;
 
-let activePrepare = 0;
-const prepareQueue: Array<() => void> = [];
+/** 工坊封面最多占用的转码槽位：给本地封面至少留 2 个，保证本地优先。 */
+const MAX_CONCURRENT_WORKSHOP = 2;
 
-/**
- * 转码闸门。
- *
- * 一张封面的处理包含 `createImageBitmap`（解码）与 `canvas.toBlob`（编码）两步，
- * 其中编码落在主线程。创意工坊一页 100 张卡片、每张几 MB，如果同时开跑，
- * 主线程会被连续几百次编码压死 —— 实测整页帧率掉到 2 FPS，比不优化还差。
- * 所以这里限制并发，其余排队；真正的「不该现在做」由调用方用惰性加载挡住。
- */
-async function withPrepareSlot<T>(fn: () => Promise<T>): Promise<T> {
-  if (activePrepare >= MAX_CONCURRENT_PREPARE) {
-    await new Promise<void>((resolve) => prepareQueue.push(resolve));
+/** 工坊封面从入队到完成的总超时（含排队等待），超时放弃。 */
+const WORKSHOP_TIMEOUT_MS = 3 * 60 * 1000;
+
+type Priority = 'high' | 'low';
+
+interface QueueTask {
+  priority: Priority;
+  /** 工坊任务的总超时截止时间（本地任务没有） */
+  deadline?: number;
+  start: () => void;
+}
+
+let activeHigh = 0;
+let activeLow = 0;
+const highQueue: QueueTask[] = [];
+const lowQueue: QueueTask[] = [];
+
+function drain() {
+  for (;;) {
+    const total = activeHigh + activeLow;
+    const canHigh = total < MAX_CONCURRENT_PREPARE && highQueue.length > 0;
+    const canLow =
+      total < MAX_CONCURRENT_PREPARE &&
+      activeLow < MAX_CONCURRENT_WORKSHOP &&
+      lowQueue.length > 0;
+
+    // 本地优先：本地队列非空时总是先跑本地
+    if (canHigh) {
+      highQueue.shift()!.start();
+      continue;
+    }
+    if (canLow) {
+      lowQueue.shift()!.start();
+      continue;
+    }
+    break;
   }
-  activePrepare += 1;
-  try {
-    return await fn();
-  } finally {
-    activePrepare -= 1;
-    prepareQueue.shift()?.();
-  }
+}
+
+function runWithSlot<T>(priority: Priority, fn: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const deadline =
+      priority === 'low' ? Date.now() + WORKSHOP_TIMEOUT_MS : undefined;
+
+    const task: QueueTask = {
+      priority,
+      deadline,
+      start: () => {
+        // 排队等太久（或整轮超时）的工坊任务直接放弃，不再占用转码资源
+        if (deadline !== undefined && Date.now() >= deadline) {
+          reject(new Error('工坊封面加载超时（3 分钟）'));
+          return;
+        }
+        if (priority === 'high') activeHigh += 1;
+        else activeLow += 1;
+        // 用 Promise.resolve().then(fn) 而不是直接 fn()：即使 fn 意外同步抛出，
+        // 也能走 .then/.finally 收尾，槽位不会泄漏
+        Promise.resolve()
+          .then(fn)
+          .then(resolve, reject)
+          .finally(() => {
+            if (priority === 'high') activeHigh -= 1;
+            else activeLow -= 1;
+            drain();
+          });
+      },
+    };
+
+    (priority === 'high' ? highQueue : lowQueue).push(task);
+    drain();
+  });
+}
+
+/** 判断一张封面是不是「工坊 CDN 封面」（走 /api/download/thumbnail 代理）。 */
+function isWorkshopThumbnail(src: string): boolean {
+  return src.includes('/api/download/thumbnail');
 }
 
 /**
  * 获取（带缓存）适合卡片显示的缩略图。
+ *
+ * 本地 Mod 封面优先、工坊封面让路（见上方「转码优先级调度」）。
  *
  * @returns
  *   - `PreparedThumbnail`：使用转码后的静态小图；
@@ -345,7 +420,8 @@ export function getPreparedThumbnail(
   const cached = CACHE.get(key);
   if (cached) return cached;
 
-  const pending = withPrepareSlot(() => buildThumbnail(src, maxWidth, maxHeight)).catch((err) => {
+  const priority: Priority = isWorkshopThumbnail(src) ? 'low' : 'high';
+  const pending = runWithSlot(priority, () => buildThumbnail(src, maxWidth, maxHeight)).catch((err) => {
     // 失败不缓存，下次仍可重试
     CACHE.delete(key);
     throw err;

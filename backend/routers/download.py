@@ -1,11 +1,14 @@
 """下载器域路由：任务管理、落盘目录、工坊封面缓存。"""
 
+import asyncio
 import hashlib
 import os
 import re
 import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from typing import Optional
 
@@ -29,6 +32,20 @@ router = APIRouter()
 # 直接从 UGC CDN 多线程分段下载 + SHA1 校验，落成 <工坊ID>.vpk。
 
 _DL_THUMB_DIR = _CACHE_DIR / "dl_thumbs"
+
+
+# 工坊封面抓图专用线程池。
+#
+# 以前 download_thumbnail 是同步端点：抓 Steam CDN 的封面会在 FastAPI 默认的
+# anyio 线程池里跑，而这个线程池是**本地 Mod 封面（/api/thumbnail）也要共用**的。
+# 一旦某张工坊封面慢/黑洞，就会把线程池占满，本地封面请求只能排队干等 ——
+# 表现就是「工坊图片加载不出来时，本地 Mod 图片也被卡住」。
+#
+# 这里把「抓封面」这一最慢、最不可控的步骤单独丢到专用线程池里执行，
+# 让它永远抢不到本地封面的线程；专用池再配一个硬超时，拿不到就放弃，
+# 既不无限挂起，也不无限开线程。
+_THUMB_FETCH_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="ws-thumb")
+_THUMB_FETCH_TIMEOUT = 8.0
 
 
 @router.get("/api/download/state")
@@ -168,13 +185,17 @@ def _thumb_cache_name(wid: str, url: Optional[str],
 
 
 @router.get("/api/download/thumbnail")
-def download_thumbnail(wid: str, url: Optional[str] = None,
-                       w: Optional[int] = None, h: Optional[int] = None):
+async def download_thumbnail(wid: str, url: Optional[str] = None,
+                             w: Optional[int] = None, h: Optional[int] = None):
     """工坊封面：优先读本地已下载的 <id>.jpg，其次走同一套直连逻辑抓取并缓存。
 
     `w` / `h` 是**卡片显示尺寸**（不是原图尺寸）：传了就让图床把图缩到这个
     大小再抓，缓存也按尺寸分开存（`<id>_320x180.jpg`）。不传则保持原行为，
     已下载的 Mod 目录里那份封面仍然优先。
+
+    端点本身是 async：命中本地文件/磁盘缓存时立即返回；需要联网抓图时，
+    把同步的 `fetch_bytes` 丢进**工坊封面专用线程池**（见文件顶部），
+    既不占本地 Mod 封面共用的 anyio 线程池，又用 asyncio.wait_for 兜住总时长。
     """
     if not wid:
         raise HTTPException(status_code=400, detail="wid is required")
@@ -201,7 +222,21 @@ def download_thumbnail(wid: str, url: Optional[str] = None,
     if not url:
         raise HTTPException(status_code=404, detail="no preview")
 
-    data = download_fetch_bytes(_preview_variant_url(url, w or 0, h or 0))
+    # 抓图总预算：8 秒足够 CDN 边缘命中（实测 0.2s），超时就 404 让卡片立即落到
+    # 占位图，而不是让整批封面陪着等。这个超时只约束「等待这次抓图」，
+    # 专用线程池里的线程即使超时也不会再抢本地封面的线程。
+    target_url = _preview_variant_url(url, w or 0, h or 0)
+    loop = asyncio.get_running_loop()
+    try:
+        data = await asyncio.wait_for(
+            loop.run_in_executor(
+                _THUMB_FETCH_POOL,
+                partial(download_fetch_bytes, target_url, deadline=_THUMB_FETCH_TIMEOUT),
+            ),
+            timeout=_THUMB_FETCH_TIMEOUT,
+        )
+    except Exception:
+        data = None
     if not data:
         raise HTTPException(status_code=404, detail="preview fetch failed")
     # 超大封面不落盘：工坊里既有 28 MB 的 GIF，也有 11 MB 的竖长条，缓存它们

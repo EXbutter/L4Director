@@ -116,18 +116,32 @@ _IP_CACHE: dict = {}
 
 
 def resolve_ips(host, cache=None):
-    """返回可用的直连 IP 列表（跳过 hosts 里指向 127.0.0.1 的劫持）。"""
+    """返回可用的直连 IP 列表（跳过 hosts 里指向 127.0.0.1 的劫持）。
+
+    getaddrinfo 没有超时参数：DNS 被劫持 / 断网时能**一直卡住**，下载线程和封面
+    抓取都会走到这里。以前这里直接同步调用，一旦卡住，`download_one` 还没进入
+    取消检查就动不了了 —— 表现就是「下载卡住、点停止也停不下来」。现在放到子
+    线程里等最多 2.5 秒，卡住就当作没有结果，再走公共 DNS 兜底。
+    """
     cache = _IP_CACHE if cache is None else cache
     if host in cache:
         return cache[host]
-    ips = []
-    try:
-        for ai in socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP):
-            ip = ai[4][0]
-            if ":" not in ip and not ip.startswith("127."):
-                ips.append(ip)
-    except Exception:
-        pass
+
+    box: list = []
+
+    def run():
+        try:
+            for ai in socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP):
+                ip = ai[4][0]
+                if ":" not in ip and not ip.startswith("127."):
+                    box.append(ip)
+        except Exception:
+            pass
+
+    t = threading.Thread(target=run, daemon=True, name="cdn-dns")
+    t.start()
+    t.join(2.5)
+    ips = sorted(set(box))
     if not ips:
         ips = dns_a(host)
     ips = sorted(set(ips))
@@ -882,22 +896,35 @@ def _download_stream(host, path, ips, part, cancel=None):
     raise IOError("单流下载失败")
 
 
-def fetch_bytes(url, timeout=15, attempts=3) -> Optional[bytes]:
+def fetch_bytes(url, timeout=15, attempts=3, deadline: Optional[float] = None) -> Optional[bytes]:
     """走同样的直连 IP 逻辑抓一张图片（封面）。返回 None 表示失败。
 
     查询串必须一起带上：图床的缩放参数（`?imw=…&imh=…`）全在 query 里，
     以前只取 `urlsplit().path` 把它丢掉了，等于「加了缩放参数也拿回原图」——
     一张 11.8 MB 的动图缩不下来，白费流量和显存。
+
+    `deadline`：整个抓取的墙上时钟总预算（秒）。工坊封面走的是同步 FastAPI 接口，
+    一次要试多个 IP × 多次重试，单次 `timeout` 只能兜住「单个连接不挂死」，
+    但乘起来仍可能让一个后端线程被占住一两分钟 —— 而这个线程池是本地 Mod 封面
+    也要共用的，于是「工坊封面加载不出来」就把本地封面一起卡住了。所以封面接口
+    会传一个很短的 deadline，超时立即认输返回 None，把线程尽快让给别的请求。
     """
+    started = time.time()
     parts = urllib.parse.urlsplit(url)
     host = parts.hostname or IMG_HOST
     path = parts.path + (("?" + parts.query) if parts.query else "")
     ips = resolve_ips(host)
     for _ in range(attempts):
         for ip in (ips or [host]):
+            if deadline is not None and time.time() - started >= deadline:
+                return None
             s = None
+            # 单个连接的超时压到「剩余预算」以内，别为一次 recv 越过总 deadline
+            conn_timeout = timeout
+            if deadline is not None:
+                conn_timeout = min(timeout, max(0.5, deadline - (time.time() - started)))
             try:
-                s = _connect(ip, host, timeout)
+                s = _connect(ip, host, conn_timeout)
                 s.sendall((f"GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: {UA}\r\n"
                            f"Connection: close\r\n\r\n").encode())
                 buf = b""
@@ -910,8 +937,13 @@ def fetch_bytes(url, timeout=15, attempts=3) -> Optional[bytes]:
                 if b" 200 " not in head.split(b"\r\n")[0]:
                     raise IOError("status")
                 data = bytearray(body)
+                # 图床偶尔只吐个头就断开（残缺文件 / 黑洞连接）。socket 已设了
+                # timeout，recv 抛超时后走下面的 except 换下一个 IP 重试。
                 while True:
-                    d = s.recv(65536)
+                    try:
+                        d = s.recv(65536)
+                    except socket.timeout:
+                        raise IOError("read timeout")
                     if not d:
                         break
                     data += d
@@ -926,6 +958,8 @@ def fetch_bytes(url, timeout=15, attempts=3) -> Optional[bytes]:
                         s.close()
                     except Exception:
                         pass
+        if deadline is not None and time.time() - started >= deadline:
+            return None
         time.sleep(1.0)
     return None
 
