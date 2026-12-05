@@ -30,6 +30,7 @@
  "GET /api/mods/{mod_name}/display-name",
  "GET /api/packs",
  "GET /api/servers",
+ "GET /api/servers/browse",
  "GET /api/settings",
  "GET /api/settings/steam-key",
  "GET /api/status",

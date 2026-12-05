@@ -101,6 +101,10 @@ export function HomePage() {
     addServerFavorite,
     removeServerFavorite,
     joinServer,
+    lobbyServers,
+    lobbyServersNote,
+    lobbyServersLoading,
+    fetchLobbyServers,
   } = useStore(
     useShallow((s) => ({
       diagnoseReport: s.diagnoseReport,
@@ -119,6 +123,10 @@ export function HomePage() {
       addServerFavorite: s.addServerFavorite,
       removeServerFavorite: s.removeServerFavorite,
       joinServer: s.joinServer,
+      lobbyServers: s.lobbyServers,
+      lobbyServersNote: s.lobbyServersNote,
+      lobbyServersLoading: s.lobbyServersLoading,
+      fetchLobbyServers: s.fetchLobbyServers,
     }))
   );
 
@@ -736,6 +744,53 @@ export function HomePage() {
                 )}
               </div>
             </div>
+          </section>
+
+          {/* ── 大厅服务器列表 ── */}
+          <section className="home-panel">
+            <div className="home-panel__head">
+              <h2>大厅服务器</h2>
+              <button
+                className="home-server__refresh"
+                onClick={() => void fetchLobbyServers(true)}
+                disabled={lobbyServersLoading}
+                title="重新查询 Steam 主服务器（当前大厅）"
+              >
+                {lobbyServersLoading ? '查询中…' : '刷新'}
+              </button>
+            </div>
+
+            {lobbyServersNote && <div className="home-server__note">{lobbyServersNote}</div>}
+
+            {lobbyServers.length === 0 && !lobbyServersLoading && !lobbyServersNote ? (
+              <button
+                className="home-server__query"
+                onClick={() => void fetchLobbyServers()}
+                title="查询当前大厅的 L4D2 服务器"
+              >
+                查询大厅服务器
+              </button>
+            ) : (
+              <div className="home-server__list">
+                {lobbyServers.map((srv) => (
+                  <div key={srv.address} className="home-server__item">
+                    <div className="home-server__meta">
+                      <span className="home-server__name" title={srv.name}>{srv.name}</span>
+                      <span className="home-server__addr">
+                        {srv.address} · {srv.players}/{srv.max_players} 人 · {srv.map}
+                      </span>
+                    </div>
+                    <button
+                      className="home-server__join"
+                      onClick={() => void handleJoinServer(srv.address)}
+                      title="通过 Steam 加入这个服务器"
+                    >
+                      加入
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         </aside>
       </div>

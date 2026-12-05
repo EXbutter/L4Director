@@ -12,6 +12,7 @@ from services.data_store import (
     get_server_favorites,
     remove_server_favorite,
 )
+from services.server_browse import browse_servers
 
 router = APIRouter()
 
@@ -41,6 +42,17 @@ def _split_address(address: str) -> tuple[str, int]:
 def list_servers():
     """收藏的服务器列表。"""
     return {"servers": get_server_favorites()}
+
+
+@router.get("/api/servers/browse")
+def browse_lobby_servers(force: bool = False):
+    """浏览当前大厅的服务器（Steam 主服务器 + A2S_INFO）。
+
+    大陆网络直连 Steam 主服务器常不通：查询失败/超时会返回空列表 + 一句可读的
+    note（HTTP 200），不抛错，前端据此展示「需要加速器」之类的提示。
+    结果缓存 60 秒；`force=true` 强制重新查询。
+    """
+    return browse_servers(force=force)
 
 
 @router.post("/api/servers")
