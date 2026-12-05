@@ -28,15 +28,6 @@ export interface ServerFavorite {
   created_at?: string;
 }
 
-/** 大厅服务器条目（主页「服务器」面板 → 大厅列表） */
-export interface LobbyServer {
-  name: string;
-  map: string;
-  players: number;
-  max_players: number;
-  address: string;
-}
-
 
 export interface ModData {
   name: string;
@@ -463,13 +454,6 @@ interface AppState {
   removeServerFavorite: (serverId: string) => Promise<boolean>;
   /** 加入服务器：返回 steam://connect 深链并交给主进程打开；失败返回 null */
   joinServer: (address: string) => Promise<string | null>;
-
-  /** 大厅服务器列表 + 说明（查询失败时 note 有可读提示） */
-  lobbyServers: LobbyServer[];
-  lobbyServersNote: string;
-  lobbyServersLoading: boolean;
-  /** 拉取当前大厅服务器（force 时绕过 60s 缓存） */
-  fetchLobbyServers: (force?: boolean) => Promise<void>;
 
   /**
    * 新建整合包。`modNames` 可选：创建时直接带上成员（「把已启用 Mod 一键导入」用），
@@ -1106,9 +1090,6 @@ export const useStore = create<AppState>((set, get) => ({
   gameStateSince: null,
   gameLaunchMethod: null,
   serverFavorites: [],
-  lobbyServers: [],
-  lobbyServersNote: '',
-  lobbyServersLoading: false,
   pendingAddonlistChanges: [],
   pendingReapply: false,
   applyingPrefs: false,
@@ -1441,32 +1422,6 @@ export const useStore = create<AppState>((set, get) => ({
     } catch {
       showToast('加入服务器失败：无法连接到后端服务', 'error');
       return null;
-    }
-  },
-
-  fetchLobbyServers: async (force = false) => {
-    set({ lobbyServersLoading: true });
-    try {
-      const res = await fetchWithTimeout(
-        `${API_BASE}/api/servers/browse${force ? '?force=true' : ''}`,
-        {},
-        // 主服务器查询 + 逐条 A2S_INFO 可能较慢，给足超时
-        30000,
-      );
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data) {
-        set({ lobbyServers: [], lobbyServersNote: '查询失败，请稍后重试' });
-        return;
-      }
-      const servers = Array.isArray(data.servers) ? (data.servers as LobbyServer[]) : [];
-      set({
-        lobbyServers: servers,
-        lobbyServersNote: typeof data.note === 'string' ? data.note : '',
-      });
-    } catch {
-      set({ lobbyServers: [], lobbyServersNote: '无法连接到后端服务' });
-    } finally {
-      set({ lobbyServersLoading: false });
     }
   },
 
