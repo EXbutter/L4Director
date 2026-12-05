@@ -27,15 +27,10 @@ def get_game_status():
     return query_status()
 
 
-@router.post("/api/game/launch")
-def launch_game():
-    """启动 L4D2 游戏。
+def launch_game_with_args(extra: list[str] | None = None) -> dict:
+    """带额外启动参数的 L4D2 启动入口（launch_game 与「加入服务器」共用）。
 
-    若装了 8 人插件（MetaMod/SourceMod），必须带 `-insecure` 启动：
-    新版 Source 引擎在「安全模式」下会拒绝加载 `addons/` 里未签名的插件 DLL，
-    日志里表现为 `No valid signature found for ...addons\\metamod\\bin\\server.dll`，
-    导致 MetaMod/SourceMod/l4dtoolz 全部加载失败。`-insecure` 关掉这个签名校验。
-    （代价：不能加入 VAC 保护的正规服务器；本地开服和朋友直连不受影响。）
+    额外参数（如 `+connect 1.2.3.4:27015`）会加在 -insecure 之后原样传给游戏。
     """
     # 游戏已经在跑：直接返回，避免重复拉起一个实例
     snapshot = recent_status()
@@ -67,6 +62,7 @@ def launch_game():
             extra_args.append("-insecure")
     except Exception:
         pass
+    extra_args.extend(extra or [])
 
     # 方法1：通过 Steam 协议启动（-applaunch 之后的参数会原样传给游戏）
     try:
@@ -78,9 +74,9 @@ def launch_game():
             print(f"[Launch] Starting L4D2 via Steam: {' '.join(cmd)}")
             return {
                 "status": "ok",
-                "message": "游戏已通过 Steam 启动" + ("（-insecure 模式，已放行插件）" if extra_args else ""),
+                "message": "游戏已通过 Steam 启动" + ("（-insecure 模式，已放行插件）" if "-insecure" in extra_args else ""),
                 "method": "steam",
-                "insecure": bool(extra_args),
+                "insecure": "-insecure" in extra_args,
             }
     except Exception as e:
         print(f"[Launch] Steam launch failed, trying direct: {e}")
@@ -106,7 +102,20 @@ def launch_game():
             "status": "ok",
             "message": "游戏已直接启动（可能无法连接 VAC 服务器）",
             "method": "direct",
-            "insecure": bool(extra_args),
+            "insecure": "-insecure" in extra_args,
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"启动游戏失败: {str(e)}")
+
+
+@router.post("/api/game/launch")
+def launch_game():
+    """启动 L4D2 游戏（不带额外连接参数）。
+
+    若装了 8 人插件（MetaMod/SourceMod），必须带 `-insecure` 启动：
+    新版 Source 引擎在「安全模式」下会拒绝加载 `addons/` 里未签名的插件 DLL，
+    日志里表现为 `No valid signature found for ...addons\\metamod\\bin\\server.dll`，
+    导致 MetaMod/SourceMod/l4dtoolz 全部加载失败。`-insecure` 关掉这个签名校验。
+    （代价：不能加入 VAC 保护的正规服务器；本地开服和朋友直连不受影响。）
+    """
+    return launch_game_with_args()

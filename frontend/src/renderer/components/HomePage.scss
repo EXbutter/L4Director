@@ -27,28 +27,21 @@
   padding: 20px 22px;
   border: 1px solid var(--border-color);
   border-radius: 16px;
-  background:
-    linear-gradient(135deg, rgba(var(--accent-rgb), 0.1), rgba(var(--accent-rgb), 0.02)),
-    var(--bg-card);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  box-shadow: 0 6px 24px rgba(var(--accent-rgb), 0.08);
+  background: var(--bg-card);
+  box-shadow: var(--surface-shadow);
   overflow: visible;
 
-  // 右上角淡网格：营造「控制台面板」质感（不含任何重动画）
+  // restrained accent detail
   &::after {
     content: '';
     position: absolute;
     inset: 0;
     border-radius: inherit;
-    background-image:
-      linear-gradient(rgba(var(--accent-rgb), 0.06) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(var(--accent-rgb), 0.06) 1px, transparent 1px);
-    background-size: 26px 26px;
+    background: radial-gradient(ellipse at top right, rgba(var(--accent-rgb), 0.08), transparent 62%);
     -webkit-mask-image: radial-gradient(ellipse at 100% 0%, #000, transparent 68%);
     mask-image: radial-gradient(ellipse at 100% 0%, #000, transparent 68%);
     pointer-events: none;
-    opacity: 0.75;
+    opacity: 0.6;
   }
 }
 
@@ -245,6 +238,9 @@
 
 .home-side {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 
 // ── 面板 ──
@@ -924,5 +920,157 @@
     height: 100%;
     background: var(--accent);
     transition: width var(--dur-slow) var(--ease-soft);
+  }
+}
+
+// ── 服务器 ──
+.home-server {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.home-server__form {
+  display: flex;
+  gap: 6px;
+}
+
+.home-server__name,
+.home-server__addr {
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-family: var(--font-family);
+  outline: none;
+
+  &:focus {
+    border-color: var(--accent);
+  }
+
+  &::placeholder {
+    color: var(--text-muted);
+    opacity: 0.8;
+  }
+}
+
+.home-server__name {
+  flex: 0 0 42%;
+}
+
+.home-server__addr {
+  flex: 1;
+  font-family: var(--font-mono);
+}
+
+.home-server__add {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease;
+
+  &:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
+.home-server__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.home-server__empty {
+  padding: 14px 0;
+  font-size: 12px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.home-server__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--bg-primary);
+}
+
+.home-server__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.home-server__meta .home-server__name {
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-server__meta .home-server__addr {
+  flex: none;
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+
+.home-server__join {
+  flex: none;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent-text);
+  font-size: 12px;
+  font-family: var(--font-family);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+
+  &:hover {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border-color: var(--accent);
+  }
+}
+
+.home-server__del {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+
+  &:hover {
+    color: #ef4444;
+    background: rgba(239, 68, 68, 0.1);
   }
 }

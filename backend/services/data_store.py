@@ -879,6 +879,88 @@ def update_pack(
         return PackData.from_dict(target)
 
 
+# ===== 服务器收藏 API =====
+# 「主页 → 服务器」：收藏常玩的 L4D2 服务器（地址 + 备注名），一键加入。
+# 地址存成「主机:端口」原文（可含域名/IP），加入时由前端拼成 steam://connect/ 深链。
+
+def _server_id(favorites: list[dict]) -> str:
+    """毫秒时间戳做 id，撞号时递增（与 add_pack 同一策略）。
+
+    注意：必须传入**已加载的** favorites，内部不重新读盘 ——
+    add_server_favorite 持锁时调用它，若这里再 get_server_favorites() 会嵌套
+    获取同一个非可重入 _file_lock 造成死锁。
+    """
+    existing = {str(s.get('id') or '') for s in favorites}
+    sid = str(int(time.time() * 1000))
+    while sid in existing:
+        sid = str(int(sid) + 1)
+    return sid
+
+
+def _normalize_server_address(address: str) -> str:
+    """把「主机:端口」规整成可存可读的形态。
+
+    允许：`host`、`host:port`、`ip`、`ip:port`、以及带 steam://connect/ 前缀的完整链接。
+    去掉协议前缀、首尾空白；端口缺省补 27015（L4D2 默认）。纯主机名原样保留。
+    """
+    raw = str(address or '').strip()
+    if not raw:
+        return ''
+    raw = raw.replace('steam://connect/', '').replace('steam://', '')
+    raw = raw.strip()
+    if not raw:
+        return ''
+    # 已带端口就不动；否则补默认端口（IPv6 先不做特殊处理，本项目面向本地/好友直连）
+    host, sep, port = raw.rpartition(':')
+    if sep and port and port.isdigit():
+        return raw
+    return f"{raw}:27015"
+
+
+def get_server_favorites() -> list[dict]:
+    """服务器收藏列表（按加入时间先后）。"""
+    with _file_lock:
+        data = _read_data_raw()
+        raw = data.get('server_favorites')
+        return [dict(s) for s in raw] if isinstance(raw, list) else []
+
+
+def add_server_favorite(name: str, address: str) -> dict:
+    """收藏一个服务器（name 可空 → 用地址当名字）。返回新条目，地址非法抛 ValueError。"""
+    addr = _normalize_server_address(address)
+    if not addr or addr.endswith(':'):
+        raise ValueError('服务器地址无效：请填「IP:端口」或「域名:端口」')
+    label = str(name or '').strip() or addr
+    with _file_lock:
+        data = _read_data_raw()
+        raw = data.get('server_favorites')
+        favorites = [dict(s) for s in raw] if isinstance(raw, list) else []
+        item = {
+            'id': _server_id(favorites),
+            'name': label,
+            'address': addr,
+            'created_at': datetime.now().isoformat(),
+        }
+        favorites.append(item)
+        data['server_favorites'] = favorites
+        _write_data_raw(data)
+        return dict(item)
+
+
+def remove_server_favorite(server_id: str) -> bool:
+    """删除一条服务器收藏。"""
+    with _file_lock:
+        data = _read_data_raw()
+        raw = data.get('server_favorites')
+        favorites = [dict(s) for s in raw] if isinstance(raw, list) else []
+        kept = [s for s in favorites if s.get('id') != server_id]
+        if len(kept) == len(favorites):
+            return False
+        data['server_favorites'] = kept
+        _write_data_raw(data)
+        return True
+
+
 # ===== Settings API =====
 
 def get_setting(key: str, default=None):

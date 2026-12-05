@@ -96,6 +96,11 @@ export function HomePage() {
     gameState,
     setPage,
     backendConnected,
+    serverFavorites,
+    fetchServerFavorites,
+    addServerFavorite,
+    removeServerFavorite,
+    joinServer,
   } = useStore(
     useShallow((s) => ({
       diagnoseReport: s.diagnoseReport,
@@ -109,6 +114,11 @@ export function HomePage() {
       gameState: s.gameState,
       setPage: s.setPage,
       backendConnected: s.backendConnected,
+      serverFavorites: s.serverFavorites,
+      fetchServerFavorites: s.fetchServerFavorites,
+      addServerFavorite: s.addServerFavorite,
+      removeServerFavorite: s.removeServerFavorite,
+      joinServer: s.joinServer,
     }))
   );
 
@@ -285,6 +295,40 @@ export function HomePage() {
     });
     if (!ok) return;
     await fixAllSafe();
+  };
+
+  // ── 服务器收藏 ─────────────────────────────────────────────────────
+  const [serverName, setServerName] = useState('');
+  const [serverAddress, setServerAddress] = useState('');
+  const [addingServer, setAddingServer] = useState(false);
+
+  // 进入主页时拉一次服务器收藏（后端在线时）
+  useEffect(() => {
+    if (!backendConnected) return;
+    void fetchServerFavorites();
+  }, [backendConnected, fetchServerFavorites]);
+
+  const handleAddServer = async () => {
+    const addr = serverAddress.trim();
+    if (!addr || addingServer) return;
+    setAddingServer(true);
+    try {
+      const ok = await addServerFavorite(serverName.trim(), addr);
+      if (ok) {
+        setServerName('');
+        setServerAddress('');
+      }
+    } finally {
+      setAddingServer(false);
+    }
+  };
+
+  const handleJoinServer = async (address: string) => {
+    await joinServer(address);
+  };
+
+  const handleRemoveServer = async (id: string) => {
+    await removeServerFavorite(id);
   };
 
   return (
@@ -620,6 +664,76 @@ export function HomePage() {
               <div className="home-sys__row">
                 <span>版本</span>
                 <span className="is-muted">{VERSION_LABEL || '—'}</span>
+              </div>
+            </div>
+          </section>
+
+          {/* ── 服务器 ── */}
+          <section className="home-panel">
+            <div className="home-panel__head">
+              <h2>服务器</h2>
+              <span className="home-panel__sub">Servers</span>
+            </div>
+
+            <div className="home-server">
+              <div className="home-server__form">
+                <input
+                  className="home-server__name"
+                  type="text"
+                  placeholder="备注名（可选）"
+                  value={serverName}
+                  onChange={(e) => setServerName(e.target.value)}
+                  spellCheck={false}
+                />
+                <input
+                  className="home-server__addr"
+                  type="text"
+                  placeholder="IP:端口 或 域名:端口"
+                  value={serverAddress}
+                  onChange={(e) => setServerAddress(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void handleAddServer();
+                  }}
+                  spellCheck={false}
+                />
+                <button
+                  className="home-server__add"
+                  onClick={() => void handleAddServer()}
+                  disabled={addingServer || !serverAddress.trim()}
+                  title="收藏这个服务器"
+                >
+                  {addingServer ? '…' : '+'}
+                </button>
+              </div>
+
+              <div className="home-server__list">
+                {serverFavorites.length === 0 ? (
+                  <div className="home-server__empty">还没有收藏的服务器</div>
+                ) : (
+                  serverFavorites.map((srv) => (
+                    <div key={srv.id} className="home-server__item">
+                      <div className="home-server__meta">
+                        <span className="home-server__name">{srv.name}</span>
+                        <span className="home-server__addr">{srv.address}</span>
+                      </div>
+                      <button
+                        className="home-server__join"
+                        onClick={() => void handleJoinServer(srv.address)}
+                        title="通过 Steam 加入这个服务器"
+                      >
+                        加入
+                      </button>
+                      <button
+                        className="home-server__del"
+                        onClick={() => void handleRemoveServer(srv.id)}
+                        title="删除收藏"
+                        aria-label="删除"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           </section>

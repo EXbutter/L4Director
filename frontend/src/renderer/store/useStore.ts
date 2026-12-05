@@ -20,6 +20,14 @@ export type Page = 'home' | 'my-mods' | 'workshop' | 'download' | 'packs' | 'set
  */
 export type GameState = 'idle' | 'launching' | 'running';
 
+/** 收藏的服务器条目（主页「服务器」面板） */
+export interface ServerFavorite {
+  id: string;
+  name: string;
+  address: string;
+  created_at?: string;
+}
+
 
 export interface ModData {
   name: string;
@@ -435,6 +443,17 @@ interface AppState {
   refreshGameStatus: () => Promise<void>;
   /** 启动游戏状态轮询（幂等）。延迟随状态自适应：启动中 1.2s / 游戏中 3s / 空闲 10s */
   ensureGameStatusPolling: () => void;
+
+  /** 服务器收藏列表（主页「服务器」面板） */
+  serverFavorites: ServerFavorite[];
+  /** 拉取服务器收藏列表 */
+  fetchServerFavorites: () => Promise<void>;
+  /** 收藏一个服务器（name 可空），返回是否成功 */
+  addServerFavorite: (name: string, address: string) => Promise<boolean>;
+  /** 删除一条服务器收藏 */
+  removeServerFavorite: (serverId: string) => Promise<boolean>;
+  /** 加入服务器：返回 steam://connect 深链并交给主进程打开；失败返回 null */
+  joinServer: (address: string) => Promise<string | null>;
 
   /**
    * 新建整合包。`modNames` 可选：创建时直接带上成员（「把已启用 Mod 一键导入」用），
@@ -1070,6 +1089,7 @@ export const useStore = create<AppState>((set, get) => ({
   gamePid: null,
   gameStateSince: null,
   gameLaunchMethod: null,
+  serverFavorites: [],
   pendingAddonlistChanges: [],
   pendingReapply: false,
   applyingPrefs: false,
@@ -1320,6 +1340,89 @@ export const useStore = create<AppState>((set, get) => ({
   ensureGameStatusPolling: () => {
     // 幂等：scheduleGamePoll 内部会先清掉旧定时器，重复调用不会产生多个循环
     scheduleGamePoll();
+  },
+
+  fetchServerFavorites: async () => {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE}/api/servers`, {}, 8000);
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      const servers = data && Array.isArray(data.servers) ? data.servers : [];
+      set({ serverFavorites: servers as ServerFavorite[] });
+    } catch {
+      // 后端不可用时静默：面板显示「暂无数据」即可
+    }
+  },
+
+  addServerFavorite: async (name, address) => {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE}/api/servers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, address }),
+      }, 8000);
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        showToast(data.detail || '收藏服务器失败', 'error');
+        return false;
+      }
+      if (data.server) {
+        set((state) => ({ serverFavorites: [...state.serverFavorites, data.server as ServerFavorite] }));
+      } else {
+        await get().fetchServerFavorites();
+      }
+      return true;
+    } catch {
+      showToast('收藏服务器失败：无法连接到后端服务', 'error');
+      return false;
+    }
+  },
+
+  removeServerFavorite: async (serverId) => {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE}/api/servers/${encodeURIComponent(serverId)}`, {
+        method: 'DELETE',
+      }, 8000);
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({} as any));
+        showToast(data.detail || '删除失败', 'error');
+        return false;
+      }
+      set((state) => ({ serverFavorites: state.serverFavorites.filter((s) => s.id !== serverId) }));
+      return true;
+    } catch {
+      showToast('删除失败：无法连接到后端服务', 'error');
+      return false;
+    }
+  },
+
+  joinServer: async (address) => {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE}/api/servers/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address }),
+      }, 8000);
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        showToast(data.detail || '加入服务器失败', 'error');
+        return null;
+      }
+      const url = typeof data.connect_url === 'string' ? data.connect_url : '';
+      if (!url) {
+        showToast('后端未返回可用的连接地址', 'error');
+        return null;
+      }
+      // 用系统协议处理器打开 steam://connect 深链（渲染进程 fetch 无法触发系统协议）
+      const api = (window as any).electronAPI;
+      if (api && typeof api.openExternal === 'function') {
+        await api.openExternal(url);
+      }
+      return url;
+    } catch {
+      showToast('加入服务器失败：无法连接到后端服务', 'error');
+      return null;
+    }
   },
 
   setBackground: (partial) => {
