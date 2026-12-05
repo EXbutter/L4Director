@@ -30,10 +30,10 @@
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   // 区块入场：和内容页（ContentArea.scss 的 sectionRise）同一组参数 ——
-  // 0.4s、--ease-soft、从左侧 20px 处推入。整页本身已经从侧边栏方向滑进来
+  // --dur-slow、--ease-soft、从左侧 20px 处推入。整页本身已经从侧边栏方向滑进来
   // （App.scss 的 pageInFromSidebar），区块再各补一小段同方向位移，
   // 看起来是同一股力推过来的，而不是「整块板子晃一下」。
-  animation: wk-section-in 0.4s var(--ease-soft) backwards;
+  animation: wk-section-in var(--dur-slow) var(--ease-soft) backwards;
 }
 
 .wk-top__row {
@@ -247,10 +247,10 @@
   overflow-y: auto;
   padding: 10px 8px 16px;
   // 比顶栏晚 45ms 出发，和内容页「工具栏 → 筛选面板 → 分区」的节奏一致。
-  // 只给这一个滚动容器做位移：它内容少、动画 0.4s 就结束（backwards 不残留 transform），
+  // 只给这一个滚动容器做位移：它内容少、动画 --dur-slow 就结束（backwards 不残留 transform），
   // 主列表 .wk-content 刻意不加 —— 几十张卡片的滚动容器一旦挂上 transform 祖先，
   // 合成路径会退化，滚动掉帧（App.scss 里踩过同一个坑）。
-  animation: wk-section-in 0.4s var(--ease-soft) 45ms backwards;
+  animation: wk-section-in var(--dur-slow) var(--ease-soft) 45ms backwards;
 }
 
 .wk-content {
@@ -585,7 +585,7 @@
   background: var(--bg-card);
   color: var(--text-secondary);
   font-size: 11.5px;
-  animation: wk-section-in 0.34s var(--ease-soft) backwards;
+  animation: wk-section-in var(--dur-slow) var(--ease-soft) backwards;
 }
 
 .wk-state {
@@ -599,7 +599,7 @@
   color: var(--text-secondary);
   // 空态/错误态同样是「一块内容」，跟着内容页的入场节奏出现，
   // 而不是一片空白里突然蹦出几行字。
-  animation: wk-section-in 0.34s var(--ease-soft) backwards;
+  animation: wk-section-in var(--dur-slow) var(--ease-soft) backwards;
 
   b { color: var(--text-primary); font-size: 14px; }
   p { max-width: 520px; font-size: 12.5px; line-height: 1.6; margin: 0; }
@@ -828,7 +828,7 @@
   display: flex;
   justify-content: center;
   padding: 18px 0 6px;
-  animation: wk-section-in 0.3s var(--ease-soft) backwards;
+  animation: wk-section-in var(--dur-slow) var(--ease-soft) backwards;
 }
 
 /* ---------------------------------------------------------------- 按钮 */
@@ -1218,11 +1218,11 @@
 
 /* ---------------------------------------------------------------- 动画 */
 // 工坊页的入场/过渡参数全部对齐项目既有约定，集中放一处方便以后一起调：
-//   区块入场  0.4s  --ease-soft    左侧 20px 推入，步进 45ms  ← 同 ContentArea.scss 的 sectionRise
-//   卡片入场  0.3s  --ease-spring  下 16px + scale(0.95)，步进 24ms ← 同 MyModsPage.scss 的 cardFadeIn
-//   列表行    0.3s  --ease-soft    左侧 16px 推入，步进 18ms        ← 同 MyModsPage.scss 的 listRowIn
-//   折叠展开  0.26s --ease-soft    高度 0fr → 1fr 插值（双向）      ← grid-template-rows 过渡，见 .wk-group__body
-//   详情抽屉  0.26s --ease-soft    右侧 34px 推进（原来是 0.17s ease-out，快一档）
+//   区块入场  --dur-slow  --ease-soft    左侧 20px 推入，步进 45ms  ← 同 ContentArea.scss 的 sectionRise
+//   卡片入场  0.3s        --ease-spring  下 16px + scale(0.95)，步进 24ms ← 同 MyModsPage.scss 的 cardFadeIn
+//   列表行    0.3s        --ease-soft    左侧 16px 推入，步进 18ms        ← 同 MyModsPage.scss 的 listRowIn
+//   折叠展开  0.26s       --ease-soft    高度 0fr → 1fr 插值（双向）      ← grid-template-rows 过渡，见 .wk-group__body
+//   详情抽屉  0.26s       --ease-soft    右侧 34px 推进（原来是 0.17s ease-out，快一档）
 //
 // 这些关键帧在这里重新定义、没有直接引用上面那几处：渲染层 CSS 是按页面拆包的
 // （构建产物里 WorkshopPage-*.css 与 MyModsPage 的 CSS 是两个文件），

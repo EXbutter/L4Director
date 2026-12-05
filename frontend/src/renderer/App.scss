@@ -304,7 +304,7 @@
   // 而带 transform 的祖先会让里面那个滚动容器（.content-area）失去快速滚动的合成路径，
   // 滚动时每帧都要主线程重绘 —— 实测帧率会从 200 掉到 120。
   // 动画结束后 transform 归一为 none，视觉上完全等价（都是零位移）。
-  animation: pageInFromSidebar 0.34s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: pageInFromSidebar var(--dur-slow) var(--ease-soft) backwards;
 }
 
 // 按需加载页面的占位：用与主区域一致的画布，避免 chunk 加载瞬间闪白（暗色下也一致）
