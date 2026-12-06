@@ -1074,3 +1074,69 @@
     background: rgba(239, 68, 68, 0.1);
   }
 }
+
+// === 主页子容器入场 ===
+// 与内容区 sectionRise（ContentArea.scss）同一方向/节奏：从左侧推入 + 淡入，
+// --dur-slow / --ease-soft，按阅读顺序 45ms 递进错峰。
+// HomePage 未 import ContentArea.scss，所以这里重新定义同名 keyframes（
+// 渲染层 CSS 按页面拆包，跨文件引用会随加载顺序时有时无）。
+@keyframes homeRise {
+  from {
+    opacity: 0;
+    transform: translate3d(-20px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.home-hero,
+.home-ticker,
+.home-main > section,
+.home-side > section {
+  animation: homeRise var(--dur-slow) var(--ease-soft) backwards;
+}
+
+.home-hero {
+  animation-delay: 0ms;
+}
+
+.home-ticker {
+  animation-delay: 45ms;
+}
+
+// 主列：仪表盘 → 健康指标 → 问题处置，每级再错 45ms
+.home-main > section {
+  animation-delay: 90ms;
+
+  &:nth-child(2) {
+    animation-delay: 135ms;
+  }
+
+  &:nth-child(3) {
+    animation-delay: 180ms;
+  }
+}
+
+// 侧栏：系统 → 服务器，与主列同级错峰
+.home-side > section {
+  animation-delay: 90ms;
+
+  &:nth-child(2) {
+    animation-delay: 135ms;
+  }
+}
+
+// 仪表盘内部两张卡片再各错一小拍
+.home-dash .dash-card {
+  animation: homeRise var(--dur-slow) var(--ease-soft) backwards;
+
+  &:nth-child(1) {
+    animation-delay: 90ms;
+  }
+
+  &:nth-child(2) {
+    animation-delay: 135ms;
+  }
+}
