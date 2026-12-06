@@ -320,7 +320,7 @@ function EightPlayersCard() {
             className="tool-btn tool-btn--primary"
             onClick={() => void handleInstall()}
             disabled={busy || !hasGame}
-            title={!hasGame ? '请先配置 Addons 目录' : '下载并安装 8 人插件'}
+            aria-label={!hasGame ? '请先配置 Addons 目录' : '下载并安装 8 人插件'}
           >
             一键安装
           </button>
@@ -331,7 +331,7 @@ function EightPlayersCard() {
                 className="tool-btn tool-btn--primary"
                 onClick={() => void handleSwitchVersion()}
                 disabled={busy}
-                title={`将 SourceMod 从 ${smVersion} 更换为 ${selectedSm}`}
+                aria-label={`将 SourceMod 从 ${smVersion} 更换为 ${selectedSm}`}
               >
                 更换版本
               </button>
@@ -509,7 +509,7 @@ function DxvkCard() {
             className="tool-btn tool-btn--primary"
             onClick={() => void handleInstall()}
             disabled={busy || !hasGame}
-            title={!hasGame ? '请先配置 Addons 目录' : '下载并安装 DXVK'}
+            aria-label={!hasGame ? '请先配置 Addons 目录' : '下载并安装 DXVK'}
           >
             一键安装
           </button>
@@ -520,7 +520,7 @@ function DxvkCard() {
                 className="tool-btn tool-btn--primary"
                 onClick={() => void handleSwitchVersion()}
                 disabled={busy}
-                title={`将 DXVK 从 ${installed} 更换为 ${selectedDxvk}`}
+                aria-label={`将 DXVK 从 ${installed} 更换为 ${selectedDxvk}`}
               >
                 更换版本
               </button>

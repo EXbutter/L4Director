@@ -263,7 +263,7 @@ export function Sidebar() {
           onMouseLeave={() => setPressed(false)}
           onBlur={() => setPressed(false)}
           aria-busy={gameState === 'launching'}
-          title={
+          aria-label={
             gameState === 'launching'
               ? '正在等待游戏进程启动…'
               : gameState === 'running'
@@ -354,7 +354,7 @@ export function Sidebar() {
               initiateSteamLogin();
             }
           }}
-          title={steamUser
+          aria-label={steamUser
             ? `读取到本机账号：${steamUser.nickname}（来自 Steam 本地配置，不代表已授权），点击清除`
             : '读取本机 Steam 账号（读的是 Steam 自己记的最近登录用户，不会向 Valve 发请求）'}
         >
@@ -396,11 +396,6 @@ export function Sidebar() {
         )}
         <div
           className={`sidebar-version${hasUpdate ? ' sidebar-version--update' : ''}`}
-          title={
-            hasUpdate
-              ? `发现新版本 v${updateInfo?.version}，点击去「设置 → 关于」更新`
-              : `L4Director ${VERSION_LABEL}`
-          }
           onClick={hasUpdate ? () => handleSetPage('settings') : undefined}
         >
           <span className={`sidebar-version__num${IS_BETA ? ' sidebar-version__num--beta' : ''}`}>

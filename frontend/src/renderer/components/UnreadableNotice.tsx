@@ -110,7 +110,6 @@ export function UnreadableNotice({ mods }: { mods: ModData[] }) {
         <button
           className="unreadable-notice__close"
           onClick={() => setDismissed(true)}
-          title="收起这条提示（文件仍在磁盘上，下次扫描出新的坏包时会再次提示）"
           aria-label="收起提示"
         >
           ×

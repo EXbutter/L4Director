@@ -63,7 +63,7 @@ function WkDropdown({
         type="button"
         className={`wk-dd__btn${open ? ' is-open' : ''}`}
         onClick={() => setOpen((v) => !v)}
-        title={title}
+        aria-label={title}
         aria-haspopup="listbox"
         aria-expanded={open}
       >
@@ -369,7 +369,7 @@ export function WorkshopPage() {
               type="button"
               className={`wk-view__btn ${viewMode === 'grid' ? 'active' : ''}`}
               onClick={() => changeViewMode('grid')}
-              title="卡片视图"
+              aria-label="卡片视图"
               aria-pressed={viewMode === 'grid'}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -383,7 +383,7 @@ export function WorkshopPage() {
               type="button"
               className={`wk-view__btn ${viewMode === 'list' ? 'active' : ''}`}
               onClick={() => changeViewMode('list')}
-              title="列表视图"
+              aria-label="列表视图"
               aria-pressed={viewMode === 'list'}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

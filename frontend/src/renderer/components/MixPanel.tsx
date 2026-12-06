@@ -146,7 +146,7 @@ export function MixPanel({ onClose, initialFamilies, gapOnlyDefault }: Props) {
                 className={`mix-fam-chip${on ? ' mix-fam-chip--on' : ''}${n === 0 ? ' mix-fam-chip--empty' : ''}`}
                 disabled={n === 0}
                 onClick={() => toggleFamily(fam)}
-                title={n === 0 ? `库里没有替换「${fam}」的 Mod` : `${n} 个 Mod 可换${fam}`}
+                aria-label={n === 0 ? `库里没有替换「${fam}」的 Mod` : `${n} 个 Mod 可换${fam}`}
               >
                 <span className="mix-fam-chip__box">{on ? '✓' : ''}</span>
                 {fam}
@@ -161,7 +161,7 @@ export function MixPanel({ onClose, initialFamilies, gapOnlyDefault }: Props) {
           <button
             className="mix-panel__reroll"
             onClick={() => setNonce((n) => n + 1)}
-            title="重新随机一套（同一批成员再挑一次）"
+            aria-label="重新随机一套（同一批成员再挑一次）"
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="12" height="12">
               <rect x="3" y="3" width="18" height="18" rx="4" />

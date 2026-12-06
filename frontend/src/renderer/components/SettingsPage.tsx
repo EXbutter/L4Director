@@ -761,7 +761,7 @@ export function SettingsPage() {
                     key={preset.key}
                     className={`settings-scale-btn ${uiFontKey === preset.key ? 'active' : ''}`}
                     onClick={() => setUiFont(preset.key)}
-                    title={preset.hint}
+                    aria-label={preset.hint}
                   >
                     {preset.label}
                   </button>
@@ -790,7 +790,7 @@ export function SettingsPage() {
                     className={`settings-swatch ${active ? 'active' : ''}`}
                     style={{ '--swatch': preset.color } as CSSProperties}
                     onClick={() => setAccentColor(preset.color)}
-                    title={`${preset.label} ${preset.color}`}
+                    aria-label={`${preset.label} ${preset.color}`}
                   >
                     <span className="settings-swatch__dot" />
                     {preset.label}
@@ -988,7 +988,7 @@ export function SettingsPage() {
                   setCardAnim(next);
                   setCardAnimationEnabled(next);
                 }}
-                title={cardAnim ? '点击禁用动图' : '点击恢复动图'}
+                aria-label={cardAnim ? '点击禁用动图' : '点击恢复动图'}
               >
                 <span className="settings-toggle-knob" />
               </button>
@@ -1010,7 +1010,7 @@ export function SettingsPage() {
                 style={{ flexShrink: 0 }}
                 onClick={handleCleanCache}
                 disabled={cacheCleaning}
-                title="删除已经没有对应 Mod 的缓存文件"
+                aria-label="删除已经没有对应 Mod 的缓存文件"
               >
                 {cacheCleaning ? '清理中…' : '清理缓存'}
               </button>
@@ -1293,7 +1293,7 @@ export function SettingsPage() {
                 <button
                   className="settings-btn settings-btn--secondary"
                   onClick={cancelWorkshopCheck}
-                  title="点一下立刻停止检查，已经查到的结果会保留"
+                  aria-label="点一下立刻停止检查，已经查到的结果会保留"
                 >
                   取消检查
                   {workshopUpdates.check_progress?.total

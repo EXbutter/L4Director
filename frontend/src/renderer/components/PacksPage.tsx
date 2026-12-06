@@ -704,7 +704,7 @@ export function PacksPage() {
               <button
                 className="packs-btn-ghost"
                 onClick={openImportModal}
-                title={
+                aria-label={
                   enabledMods.length > 0
                     ? `把当前已启用的 ${enabledMods.length} 个 Mod 归入一个新整合包`
                     : '当前没有已启用的 Mod'
@@ -724,7 +724,7 @@ export function PacksPage() {
                 className="packs-btn-ghost"
                 onClick={handleImportZip}
                 disabled={importingZip}
-                title="从 .zip 整合包文件导入（「导出整合包」得到的 ZIP 可直接导回）"
+                aria-label="从 .zip 整合包文件导入（「导出整合包」得到的 ZIP 可直接导回）"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
@@ -748,7 +748,7 @@ export function PacksPage() {
         <div className="pack-detail">
           <div className="packs-hero">
             <div className="packs-hero__main">
-              <button className="packs-hero__back" onClick={() => selectPack(null)} title="返回整合包列表">
+              <button className="packs-hero__back" onClick={() => selectPack(null)} aria-label="返回整合包列表">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M15 19l-7-7 7-7" />
                 </svg>
@@ -815,7 +815,7 @@ export function PacksPage() {
                   className="packs-apply-btn"
                   onClick={handleApplyPack}
                   disabled={applyingPack || selectedPack.modNames.length === 0}
-                  title={selectedPack.modNames.length === 0 ? '整合包为空' : '按本包目标启停恢复'}
+                  aria-label={selectedPack.modNames.length === 0 ? '整合包为空' : '按本包目标启停恢复'}
                 >
                   <svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
                     <path d="M6 4l14 8-14 8V4z" />
@@ -824,14 +824,14 @@ export function PacksPage() {
                 </button>
               </div>
               <div className="packs-side-tools">
-                <button type="button" className="packs-iconbtn" onClick={handleUpdateSnapshot} title="从当前启停状态更新本包">
+                <button type="button" className="packs-iconbtn" onClick={handleUpdateSnapshot} aria-label="从当前启停状态更新本包">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" />
                     <polyline points="17 21 17 13 7 13 7 21" />
                     <polyline points="7 3 7 8 15 8" />
                   </svg>
                 </button>
-                <button type="button" className="packs-iconbtn" title="添加 Mod 到整合包" onClick={openAddModsModal}>
+                <button type="button" className="packs-iconbtn" aria-label="添加 Mod 到整合包" onClick={openAddModsModal}>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <path d="M12 5v14M5 12h14" />
                   </svg>
@@ -839,7 +839,7 @@ export function PacksPage() {
                 <button
                   type="button"
                   className="packs-iconbtn"
-                  title={exporting ? '正在导出…' : '导出 ZIP'}
+                  aria-label={exporting ? '正在导出…' : '导出 ZIP'}
                   onClick={handleExport}
                   disabled={exporting}
                 >
@@ -927,7 +927,7 @@ export function PacksPage() {
                 onChange={(e) => setPackModSearch(e.target.value)}
               />
               {packModSearch && (
-                <button className="packs-search__clear" title="清空" onClick={() => setPackModSearch('')}>
+                <button className="packs-search__clear" aria-label="清空" onClick={() => setPackModSearch('')}>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <path d="M18 6L6 18M6 6l12 12" />
                   </svg>

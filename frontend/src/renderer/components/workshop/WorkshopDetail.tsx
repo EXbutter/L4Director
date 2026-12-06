@@ -193,7 +193,7 @@ export function WorkshopDetail({ item, api, onClose, onQueue, onDownloadNow, onO
                         type="button"
                         className="wk-btn wk-btn--mini"
                         disabled={busy}
-                        title="直接下载这个前置（入队并立刻开始）"
+                        aria-label="直接下载这个前置（入队并立刻开始）"
                         onClick={() => onDownloadNow({ id: dep.id, title: dep.title })}
                       >
                         下载
@@ -226,7 +226,7 @@ export function WorkshopDetail({ item, api, onClose, onQueue, onDownloadNow, onO
             className="wk-btn wk-btn--primary"
             disabled={busy}
             onClick={() => onDownloadNow({ id: view.id, title: view.title })}
-            title={queued ? '这个条目已在队列里，点一下立刻开始下载' : '加入队列并立刻开始下载'}
+            aria-label={queued ? '这个条目已在队列里，点一下立刻开始下载' : '加入队列并立刻开始下载'}
           >
             {busy ? '处理中…' : queued ? '开始下载' : '直接下载'}
           </button>
@@ -234,7 +234,7 @@ export function WorkshopDetail({ item, api, onClose, onQueue, onDownloadNow, onO
             className="wk-btn"
             disabled={busy || queued}
             onClick={() => onQueue({ id: view.id, title: view.title })}
-            title="只加入下载队列，稍后到「下载」页统一开始"
+            aria-label="只加入下载队列，稍后到「下载」页统一开始"
           >
             {queued ? '已在队列' : '加入队列'}
           </button>

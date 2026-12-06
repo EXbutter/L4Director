@@ -89,8 +89,8 @@ export function CoverageBoard({ onFillGaps }: { onFillGaps: (families: string[])
               <button
                 className="cov-board__gaps"
                 onClick={() => onFillGaps(gaps.map((f) => f.key))}
-                title={
-                  '为这些还没有包替换的成员随机挑一个（库里有货才补得上）。\n'
+                aria-label={
+                  '为这些还没有包替换的成员随机挑一个（库里有货才补得上）。'
                   + '已经启用着的包一律不动 —— 只补缺，不拆已经搭好的组合。'
                 }
               >
@@ -104,7 +104,7 @@ export function CoverageBoard({ onFillGaps }: { onFillGaps: (families: string[])
         <button
           className="cov-board__toggle"
           onClick={toggle}
-          title={open ? '收起成员明细' : '展开成员明细'}
+          aria-label={open ? '收起成员明细' : '展开成员明细'}
         >
           {open ? '收起' : '展开'}
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="11" height="11">

@@ -91,7 +91,7 @@ export function PerfOverlay() {
     <div className="perf-hud" role="status" aria-live="off">
       <div className="perf-hud__head">
         <span className="perf-hud__title">帧率诊断</span>
-        <button className="perf-hud__btn" onClick={handleReset} title="清空采样，重新开始统计">
+        <button className="perf-hud__btn" onClick={handleReset} aria-label="清空采样，重新开始统计">
           重置
         </button>
       </div>

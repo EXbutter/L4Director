@@ -219,7 +219,6 @@ function ModPreview({ mod, displayName, favorited, onToggleFavorite }: {
       <button
         type="button"
         className={`mod-card__fav${favorited ? ' mod-card__fav--on' : ''}`}
-        title={favorited ? '已加入「我的最爱」，点击取消' : '加入「我的最爱」'}
         aria-label={favorited ? '取消收藏' : '加入我的最爱'}
         aria-pressed={favorited}
         onClick={(e) => {
@@ -347,9 +346,9 @@ const ModCard = memo(function ModCard({
             {mod.missing_addoninfo && (
               <button
                 className="mod-card__addoninfo"
-                title={
-                  '这个 VPK 里没有 addoninfo.txt：游戏的「附加内容」列表里看不到它，\n'
-                  + '保存 addonlist.txt 时还会把它的条目写回 "1" —— 在软件里关掉，游戏里照样加载。\n'
+                aria-label={
+                  '这个 VPK 里没有 addoninfo.txt：游戏的「附加内容」列表里看不到它，'
+                  + '保存 addonlist.txt 时还会把它的条目写回 "1" —— 在软件里关掉，游戏里照样加载。'
                   + '点击给它补一份 addoninfo.txt（会重建这个 vpk）。'
                 }
                 onClick={(e) => void actions.onFixAddoninfo(e, mod)}
@@ -368,10 +367,10 @@ const ModCard = memo(function ModCard({
                 <button
                   className="mod-card__update"
                   disabled={applyingNow}
-                  title={
-                    `创意工坊在 ${fmt(u.remote_time)} 发布了新版，本地是 ${fmt(u.local_time)} 的版本。\n`
+                  aria-label={
+                    `创意工坊在 ${fmt(u.remote_time)} 发布了新版，本地是 ${fmt(u.local_time)} 的版本。`
                     + '点击重新下载并覆盖本地 vpk（启停状态不变）。'
-                    + (applyingNow ? '\n（正在更新其它 Mod，稍等片刻）' : '')
+                    + (applyingNow ? '（正在更新其它 Mod，稍等片刻）' : '')
                   }
                   onClick={(e) => {
                     e.stopPropagation();
@@ -395,7 +394,7 @@ const ModCard = memo(function ModCard({
               return (
                 <button
                   className={`mod-card__dup mod-card__dup--${sameContent ? 'content' : 'version'}`}
-                  title={sameContent
+                  aria-label={sameContent
                     ? `与同名的${src}内容完全一致：游戏会把两份各加载一遍。点击查看处理方式。`
                     : `与${src}标题相同、内容不同，可能是同一个 Mod 的两个版本。点击查看。`}
                   onClick={(e) => {
@@ -1925,7 +1924,7 @@ export function MyModsPage() {
               <button
                 className="filter-panel__update-all"
                 onClick={() => applyWorkshopUpdates()}
-                title="重新下载这些创意工坊 Mod 并覆盖本地旧文件（保留启停状态）"
+                aria-label="重新下载这些创意工坊 Mod 并覆盖本地旧文件（保留启停状态）"
               >
                 更新全部 {updateCount}
               </button>
@@ -1936,7 +1935,7 @@ export function MyModsPage() {
                 <button
                   className="filter-panel__check filter-panel__check--busy"
                   onClick={cancelWorkshopCheck}
-                  title={`${checkLabel}${checkBatchHint ? ` · ${checkBatchHint}` : ''}，点一下立刻停止，已经查到的结果会保留`}
+                  aria-label={`${checkLabel}${checkBatchHint ? ` · ${checkBatchHint}` : ''}，点一下立刻停止，已经查到的结果会保留`}
                 >
                   <span className="filter-panel__check-label">{checkLabel}</span>
                   <span className="filter-panel__check-cancel">取消</span>
@@ -1946,7 +1945,7 @@ export function MyModsPage() {
                   className="filter-panel__check"
                   onClick={checkWorkshopUpdates}
                   disabled={applyingNow}
-                  title={
+                  aria-label={
                     workshopUpdates?.last_error
                       ? `上次检查没成功：${workshopUpdates.last_error}`
                       : workshopUpdates?.checked_at
@@ -1967,9 +1966,9 @@ export function MyModsPage() {
               className="filter-panel__check"
               onClick={() => void fillAddonlist()}
               disabled={fillingAddonlist}
-              title={
-                '把本地 addons 里还没写进 addonlist.txt 的 Mod 一次补齐。\n'
-                + '只补缺失的条目：已有条目的启停状态和编码写法都不动。\n'
+              aria-label={
+                '把本地 addons 里还没写进 addonlist.txt 的 Mod 一次补齐。'
+                + '只补缺失的条目：已有条目的启停状态和编码写法都不动。'
                 + '刚拖进 addons / 刚订阅下载回来的包在游戏「附加内容」里看不到时用它。'
               }
             >
@@ -1984,10 +1983,10 @@ export function MyModsPage() {
               className="filter-panel__check"
               onClick={() => void syncSteamSubscriptions()}
               disabled={syncingSubs}
-              title={
-                '读取你 Steam 账号的工坊订阅，和本地文件对一遍：\n'
-                + '订阅了但本地没有的 → 加入下载队列；\n'
-                + '本地有但已取消订阅的 → 从硬盘删除。\n'
+              aria-label={
+                '读取你 Steam 账号的工坊订阅，和本地文件对一遍：'
+                + '订阅了但本地没有的 → 加入下载队列；'
+                + '本地有但已取消订阅的 → 从硬盘删除。'
                 + '（Steam 不允许第三方改订阅，所以只能把本地对齐到 Steam，反向做不到）'
               }
             >
@@ -2000,8 +1999,8 @@ export function MyModsPage() {
             <button
               className="filter-panel__check"
               onClick={() => void openOrderPanel()}
-              title={
-                'L4D2 的 Mod 加载顺序 = addonlist.txt 里的条目先后（后加载的覆盖先加载的）。\n'
+              aria-label={
+                'L4D2 的 Mod 加载顺序 = addonlist.txt 里的条目先后（后加载的覆盖先加载的）。'
                 + '在这里上下调整本地与工坊 Mod 的相对顺序，保存即写回 addonlist.txt。'
               }
             >
@@ -2017,8 +2016,8 @@ export function MyModsPage() {
                 setMixInit(null);
                 setMixOpen(true);
               }}
-              title={
-                '给每个角色 / 每把枪单独随机挑一个替换包，凑成一套互相不覆盖的组合。\n'
+              aria-label={
+                '给每个角色 / 每把枪单独随机挑一个替换包，凑成一套互相不覆盖的组合。'
                 + 'Nick 有 5 个皮肤就从这 5 个里随机挑，8 个生还者各挑一个；'
                 + '地图、音效、界面这些不相干的 Mod 一概不动。'
               }
@@ -2036,9 +2035,9 @@ export function MyModsPage() {
               className="filter-panel__check"
               onClick={() => void toggleFilteredEnabled()}
               disabled={togglingFiltered || filtered.length === 0}
-              title={
-                '把「当前筛选」里的 Mod 一次性翻转启用状态：\n'
-                + '只要还有未启用的就全部启用，全部已启用就全部禁用。\n'
+              aria-label={
+                '把「当前筛选」里的 Mod 一次性翻转启用状态：'
+                + '只要还有未启用的就全部启用，全部已启用就全部禁用。'
                 + `（当前命中 ${filtered.length} 个，一次写回 addonlist.txt，不逐个切换）`
               }
             >
@@ -2053,7 +2052,7 @@ export function MyModsPage() {
                   : `启用当前筛选 ${filtered.length}`}
             </button>
             {activeFilterCount > 0 && (
-              <button className="filter-panel__clear" onClick={resetFilters} title="清空类型、状态、问题上的筛选">
+              <button className="filter-panel__clear" onClick={resetFilters} aria-label="清空类型、状态、问题上的筛选">
                 清除筛选
               </button>
             )}
@@ -2076,7 +2075,7 @@ export function MyModsPage() {
                   key={cat}
                   className={`filter-chip ${vpkCategory === cat ? 'filter-chip--on' : ''} ${n === 0 ? 'filter-chip--empty' : ''}`}
                   onClick={() => setVpkCategory(vpkCategory === cat ? null : cat)}
-                  title={n === 0 ? `没有「${cat}」类型的 Mod` : `${n} 个 Mod`}
+                  aria-label={n === 0 ? `没有「${cat}」类型的 Mod` : `${n} 个 Mod`}
                 >
                   {cat}
                   {n > 0 && <span className="filter-chip__count">{n}</span>}
@@ -2132,7 +2131,7 @@ export function MyModsPage() {
             <button
               className={`filter-chip filter-chip--ok ${fullSetFilter ? 'filter-chip--on' : ''}`}
               onClick={() => setFullSetFilter(!fullSetFilter)}
-              title="只留下把某一类整套换完的 Mod：8/8 生还者、8/8 特感、4/4 物品、35/35 武器"
+              aria-label="只留下把某一类整套换完的 Mod：8/8 生还者、8/8 特感、4/4 物品、35/35 武器"
             >
               <i className="filter-chip__dot" />
               整套替换
@@ -2143,7 +2142,7 @@ export function MyModsPage() {
             <button
               className={`filter-chip filter-chip--warn ${dupFilter ? 'filter-chip--on' : ''}`}
               onClick={() => setDupFilter(!dupFilter)}
-              title="同一个 Mod 装了多份：工坊订阅了一份，又把同一个 vpk 拖进了 addons"
+              aria-label="同一个 Mod 装了多份：工坊订阅了一份，又把同一个 vpk 拖进了 addons"
             >
               <i className="filter-chip__dot" />
               重复安装
@@ -2156,7 +2155,7 @@ export function MyModsPage() {
               <button
                 className={`filter-chip filter-chip--info ${updateFilter ? 'filter-chip--on' : ''}`}
                 onClick={() => setUpdateFilter(!updateFilter)}
-                title="创意工坊里这些 Mod 发了新版本，可以在这里直接更新"
+                aria-label="创意工坊里这些 Mod 发了新版本，可以在这里直接更新"
               >
                 <i className="filter-chip__dot" />
                 有更新
@@ -2184,7 +2183,7 @@ export function MyModsPage() {
                     key={tag}
                     className={`filter-chip filter-chip--sub ${fineTag === tag ? 'filter-chip--on' : ''}`}
                     onClick={() => setFineTag(fineTag === tag ? null : tag)}
-                    title={`${n} 个`}
+                    aria-label={`${n} 个`}
                   >
                     {tag}
                     {n > 0 && <span className="filter-chip__count">{n}</span>}
@@ -2212,7 +2211,7 @@ export function MyModsPage() {
               });
             }}
             aria-expanded={tagsOpen}
-            title={tagsOpen ? '收起标签栏' : '展开标签栏'}
+            aria-label={tagsOpen ? '收起标签栏' : '展开标签栏'}
           >
             <span className="filter-panel__label">标签</span>
             <svg
@@ -2235,7 +2234,7 @@ export function MyModsPage() {
                 <button
                   className={`filter-chip filter-chip--fav ${favoriteFilter ? 'filter-chip--on' : ''}${favoriteCount === 0 ? ' filter-chip--empty' : ''}`}
                   onClick={() => setFavoriteFilter(!favoriteFilter)}
-                  title={favoriteCount === 0
+                  aria-label={favoriteCount === 0
                     ? '还没有收藏：卡片缩略图右下角的心形图标点一下就收进来'
                     : `${favoriteCount} 个收藏`}
                 >
@@ -2267,14 +2266,13 @@ export function MyModsPage() {
                       <button
                         className={`filter-chip filter-chip--custom ${on ? 'filter-chip--on' : ''}${n === 0 ? ' filter-chip--empty' : ''}`}
                         onClick={() => setCustomTagFilter(on ? null : tag)}
-                        title={n === 0 ? `还没有 Mod 打上「${tag}」` : `${n} 个 Mod`}
+                        aria-label={n === 0 ? `还没有 Mod 打上「${tag}」` : `${n} 个 Mod`}
                       >
                         {tag}
                         {n > 0 && <span className="filter-chip__count">{n}</span>}
                       </button>
                       <button
                         className="filter-tag__del"
-                        title={`删除标签「${tag}」`}
                         aria-label={`删除标签 ${tag}`}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -2290,7 +2288,7 @@ export function MyModsPage() {
                   <button
                     className="filter-chip filter-chip--ghost"
                     onClick={() => setNewTagDraft('')}
-                    title="起一个只有自己看得懂的归类，之后可在任意 Mod 的右键菜单里勾选"
+                    aria-label="起一个只有自己看得懂的归类，之后可在任意 Mod 的右键菜单里勾选"
                   >
                     ＋ 新建标签
                   </button>
@@ -2392,7 +2390,7 @@ export function MyModsPage() {
                           beginOrderDrag(i, e);
                         }}
                       >
-                        <span className="order-drawer__grip" title="按住拖动排序">⋮⋮</span>
+                        <span className="order-drawer__grip" aria-label="按住拖动排序">⋮⋮</span>
                         <span className="order-drawer__thumb">
                           {thumb ? (
                             <ThumbImage
@@ -2419,7 +2417,7 @@ export function MyModsPage() {
                             max={orderList.length}
                             defaultValue={i + 1}
                             key={`num-${i}-${key}`}
-                            title={`输入序号跳转（1~${orderList.length}）`}
+                            aria-label={`输入序号跳转（1~${orderList.length}）`}
                             onClick={(e) => e.stopPropagation()}
                             onKeyDown={(e) => {
                               if (e.key !== 'Enter') return;
@@ -2435,7 +2433,7 @@ export function MyModsPage() {
                             className="order-drawer__move"
                             disabled={i === 0}
                             onClick={() => moveOrder(i, -1)}
-                            title="上移（优先级提高，后加载的会覆盖先加载）"
+                            aria-label="上移（优先级提高，后加载的会覆盖先加载）"
                           >
                             ↑
                           </button>
@@ -2443,7 +2441,7 @@ export function MyModsPage() {
                             className="order-drawer__move"
                             disabled={i === orderList.length - 1}
                             onClick={() => moveOrder(i, 1)}
-                            title="下移（优先级降低）"
+                            aria-label="下移（优先级降低）"
                           >
                             ↓
                           </button>
@@ -2956,7 +2954,7 @@ export function MyModsPage() {
                                 {children && (
                                   <button
                                     className="context-menu__drill"
-                                    title={`查看「${cat}」的细分标签`}
+                                    aria-label={`查看「${cat}」的细分标签`}
                                     onClick={() => setCatParent(cat)}
                                   >
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="12" height="12">
@@ -3305,7 +3303,7 @@ export function MyModsPage() {
                         <button
                           className="dup-btn"
                           onClick={() => toggleMod(item.name, item.path)}
-                          title="两份是同一个 Mod，正常只需启用其中一份"
+                          aria-label="两份是同一个 Mod，正常只需启用其中一份"
                         >
                           {item.enabled ? '禁用' : '启用'}
                         </button>

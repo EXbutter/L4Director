@@ -176,7 +176,6 @@ export function ToastContainer() {
             type="button"
             className="toast-item__close"
             aria-label="关闭提示"
-            title="关闭"
             onClick={() => dismiss(toast.id)}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">

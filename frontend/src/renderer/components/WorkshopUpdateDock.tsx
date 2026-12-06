@@ -158,7 +158,7 @@ export function WorkshopUpdateDock() {
           className="ws-dock__stop"
           onClick={() => void cancelWorkshopApply()}
           disabled={cancelling}
-          title="停止更新（已下载完成的保留，当前文件会在下载到下一个分块时停下）"
+          aria-label="停止更新（已下载完成的保留，当前文件会在下载到下一个分块时停下）"
         >
           {cancelling ? '停止中' : '停止'}
         </button>
@@ -167,8 +167,7 @@ export function WorkshopUpdateDock() {
       <button
         className="ws-dock__close"
         onClick={() => setDismissed(true)}
-        title="收起提示（更新会在后台继续，完成后仍会弹出结果）"
-        aria-label="收起"
+        aria-label="收起提示（更新会在后台继续，完成后仍会弹出结果）"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" width="13" height="13">
           <line x1="18" y1="6" x2="6" y2="18" strokeLinecap="round" />

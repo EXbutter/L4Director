@@ -197,7 +197,6 @@ export function ConflictDialog({
             <div className="conflict-card__action">
               <ModSwitch
                 enabled={other.enabled}
-                title={`${otherTitle}：${other.enabled ? '已启用，点击禁用' : '已禁用，点击启用'}`}
                 onToggle={() => onToggleMod(other.name, other.path)}
               />
             </div>

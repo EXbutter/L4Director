@@ -700,7 +700,7 @@ export function HomePage() {
                   className="home-server__add"
                   onClick={() => void handleAddServer()}
                   disabled={addingServer || !serverAddress.trim()}
-                  title="收藏这个服务器"
+                  aria-label="收藏这个服务器"
                 >
                   {addingServer ? '…' : '+'}
                 </button>
@@ -719,15 +719,14 @@ export function HomePage() {
                       <button
                         className="home-server__join"
                         onClick={() => void handleJoinServer(srv.address)}
-                        title="通过 Steam 加入这个服务器"
+                        aria-label="通过 Steam 加入这个服务器"
                       >
                         加入
                       </button>
                       <button
                         className="home-server__del"
                         onClick={() => void handleRemoveServer(srv.id)}
-                        title="删除收藏"
-                        aria-label="删除"
+                        aria-label="删除收藏"
                       >
                         ✕
                       </button>

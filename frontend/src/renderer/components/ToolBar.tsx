@@ -59,7 +59,7 @@ export function ToolBar({
   return (
     <div className="toolbar">
       {onRefresh && (
-        <button className="toolbar__refresh" onClick={onRefresh} title="刷新">
+        <button className="toolbar__refresh" onClick={onRefresh} aria-label="刷新">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M23 4v6h-6M1 20v-6h6" />
             <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15" />
@@ -126,7 +126,7 @@ export function ToolBar({
             type="button"
             className={`toolbar__view-btn ${(viewMode ?? 'grid') === 'grid' ? 'active' : ''}`}
             onClick={() => onViewModeChange('grid')}
-            title="卡片视图"
+            aria-label="卡片视图"
             aria-pressed={(viewMode ?? 'grid') === 'grid'}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -140,7 +140,7 @@ export function ToolBar({
             type="button"
             className={`toolbar__view-btn ${viewMode === 'list' ? 'active' : ''}`}
             onClick={() => onViewModeChange('list')}
-            title="列表视图"
+            aria-label="列表视图"
             aria-pressed={viewMode === 'list'}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

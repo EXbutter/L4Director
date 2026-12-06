@@ -36,7 +36,7 @@ function FpsMeter() {
     fps === null ? 'var(--text-muted)' : fps >= 55 ? '#22c55e' : fps >= 30 ? '#f97316' : '#ef4444';
 
   return (
-    <span className="titlebar-fps" title="实时帧率（可在 设置 → 调试 中关闭）">
+    <span className="titlebar-fps">
       <span className="titlebar-fps__dot" style={{ background: color }} />
       <span className="titlebar-fps__value" style={{ color }}>
         {fps === null ? '--' : fps}
@@ -99,7 +99,7 @@ export function TitleBar() {
         <button
           className="titlebar-btn titlebar-theme"
           onClick={toggleTheme}
-          title={iconTheme === 'light' ? '切换到暗色主题' : '切换到亮色主题'}
+          aria-label={iconTheme === 'light' ? '切换到暗色主题' : '切换到亮色主题'}
         >
           {iconTheme === 'light' ? (
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

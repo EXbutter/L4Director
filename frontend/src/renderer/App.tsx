@@ -448,7 +448,7 @@ function BackendErrorOverlay() {
         className="app-backend-toast__btn app-backend-toast__btn--ghost"
         onClick={handleExportLogs}
         disabled={exporting}
-        title="导出日志（即使后端连不上也可用）"
+        aria-label="导出日志（即使后端连不上也可用）"
       >
         {exporting ? '导出中…' : '导出日志'}
       </button>
@@ -805,11 +805,9 @@ function App() {
               .join(' ')}
             onClick={() => void applyModPrefsToGame()}
             disabled={applyingPrefs || !modsDirty}
-            title={
+            aria-label={
               modsDirty
-                ? '把这里的启用/禁用状态写入 addonlist.txt\n' +
-                  '游戏运行中：点完在游戏主页面进一次「附加内容」，游戏会重读并应用\n' +
-                  '游戏未运行：下次启动游戏即生效'
+                ? '把这里的启用/禁用状态写入 addonlist.txt。游戏运行中：点完在游戏主页面进一次「附加内容」，游戏会重读并应用；游戏未运行：下次启动游戏即生效'
                 : '当前没有未应用的改动（改过 Mod 启停后这个按钮才会亮起）'
             }
           >

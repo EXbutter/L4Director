@@ -3,8 +3,6 @@ interface ModSwitchProps {
   enabled: boolean;
   /** 启用且存在冲突：轨道转成橙色，滑块仍在右侧 */
   conflict?: boolean;
-  /** 悬停提示，由调用方给出更具体的说明 */
-  title?: string;
   onToggle: () => void;
 }
 
@@ -15,7 +13,7 @@ interface ModSwitchProps {
  * 右 = 开（主题主色）、右 + 冲突（橙）、左 = 关（中性灰）。
  * 冲突不是第三种状态，而是「开着但有问题」，所以滑块位置跟开启一致，仅换颜色。
  */
-export function ModSwitch({ enabled, conflict = false, title, onToggle }: ModSwitchProps) {
+export function ModSwitch({ enabled, conflict = false, onToggle }: ModSwitchProps) {
   const state = conflict ? 'conflict' : enabled ? 'on' : 'off';
 
   return (
@@ -24,7 +22,6 @@ export function ModSwitch({ enabled, conflict = false, title, onToggle }: ModSwi
       role="switch"
       aria-checked={enabled}
       aria-label={conflict ? '已启用，存在冲突' : enabled ? '已启用' : '已禁用'}
-      title={title ?? (conflict ? '已启用，存在冲突，点击禁用' : enabled ? '已启用，点击禁用' : '已禁用，点击启用')}
       className={`mod-switch mod-switch--${state}`}
       onClick={(event) => {
         // 整行都可点击切换，这个开关只是显式的入口；
