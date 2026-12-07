@@ -35,6 +35,16 @@ const EIGHT_PHASE_LABEL: Record<string, string> = {
   error: '出错了',
 };
 
+const L4N_PHASE_LABEL: Record<string, string> = {
+  idle: '空闲',
+  fetch: '正在查询工坊…',
+  download: '正在下载 L4N Mod…',
+  extract: '正在解压覆盖到游戏目录…',
+  uninstall: '正在卸载还原…',
+  done: '完成',
+  error: '出错了',
+};
+
 function fmtBytes(n: number): string {
   if (!n || n < 0) return '';
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
@@ -542,6 +552,150 @@ function DxvkCard() {
   );
 }
 
+function L4nCard() {
+  const { l4nInfo, fetchL4n, installL4n, uninstallL4n, cancelL4n } = useStore(
+    useShallow((s) => ({
+      l4nInfo: s.l4nInfo,
+      fetchL4n: s.fetchL4n,
+      installL4n: s.installL4n,
+      uninstallL4n: s.uninstallL4n,
+      cancelL4n: s.cancelL4n,
+    })),
+  );
+
+  useEffect(() => {
+    void fetchL4n();
+    const id = window.setInterval(() => void fetchL4n(), 1000);
+    return () => window.clearInterval(id);
+  }, [fetchL4n]);
+
+  const info = l4nInfo;
+  const busy = !!info?.busy;
+  const installed = !!info?.installed;
+  const phase = info?.phase || 'idle';
+  const hasGame = !!info?.game_dir;
+  const progress = info && info.percent >= 0 ? Math.min(100, info.percent) : null;
+
+  const handleInstall = async () => {
+    if (busy) return;
+    const ok = await confirmDialog({
+      title: '安装 L4N Mod',
+      tone: 'warning',
+      description: (
+        <>
+          下载创意工坊 <strong>L4N Mod</strong>（ID 3558049615），并把其中的所有内容
+          <strong> 解压覆盖到游戏根目录</strong>（left4dead2.exe 所在目录）。
+          这正是作者安装指南里「把 vpk 改名 zip 解压覆盖到游戏根目录」那一步的自动化。
+        </>
+      ),
+      note: '覆盖前会先把被覆盖的文件备份到 l4n_backup/，并记录清单；卸载可精确还原、删除新增文件。游戏运行中请先退出，否则文件被占用会导致写入失败。',
+      confirmText: '开始安装',
+    });
+    if (!ok) return;
+    const err = await installL4n();
+    if (!err) void fetchL4n();
+  };
+
+  const handleUninstall = async () => {
+    if (busy) return;
+    const ok = await confirmDialog({
+      title: '卸载 L4N Mod',
+      tone: 'warning',
+      description: '将还原安装时被覆盖的原始文件，并删除安装时新增的文件（依据备份清单精确回退）。',
+      confirmText: '卸载',
+    });
+    if (!ok) return;
+    const err = await uninstallL4n();
+    if (!err) void fetchL4n();
+  };
+
+  return (
+    <div className="tool-card">
+      <div className="tool-card__head">
+        <div className="tool-card__title">
+          <span className="tool-card__glyph">L4N</span>
+          <div>
+            <h3>L4N Mod</h3>
+            <p>L4N 大修模组，一键下载并解压覆盖到游戏根目录</p>
+          </div>
+        </div>
+        <span className={`tool-card__state${installed ? ' is-on' : ''}`}>
+          {busy ? '运行中' : installed ? '已安装' : '未安装'}
+        </span>
+      </div>
+
+      <div className="tool-card__body">
+        {!hasGame ? (
+          <div className="tool-card__hint tool-card__hint--warn">
+            找不到游戏根目录（left4dead2.exe 所在目录），请先在「设置」里配置 Addons 目录。
+          </div>
+        ) : (
+          <div className="tool-card__path" title={info?.game_dir || ''}>
+            {info?.game_dir}
+            {installed && info?.file_count ? ` · 已写入 ${info.file_count} 个文件` : ''}
+          </div>
+        )}
+
+        {busy && (
+          <div className="tool-card__progress">
+            <div className="tool-card__progress-label">
+              <span>{L4N_PHASE_LABEL[phase] || phase}</span>
+              <span>
+                {progress !== null
+                  ? `${progress.toFixed(0)}%`
+                  : info?.downloaded
+                    ? fmtBytes(info.downloaded)
+                    : ''}
+              </span>
+            </div>
+            <div className="tool-card__track">
+              <span
+                className="tool-card__fill"
+                style={progress !== null ? { width: `${Math.max(2, progress)}%` } : undefined}
+              />
+            </div>
+            {(phase === 'download' || phase === 'extract') && (
+              <button className="tool-card__cancel" onClick={() => void cancelL4n()}>
+                取消
+              </button>
+            )}
+          </div>
+        )}
+
+        {!busy && info?.error && (
+          <div className="tool-card__hint tool-card__hint--error">{info.error}</div>
+        )}
+
+        {!busy && installed && (
+          <div className="tool-card__hint tool-card__hint--warn">
+            已解压覆盖到游戏根目录。若游戏行为异常，可用下方「卸载」按备份清单精确回退。
+          </div>
+        )}
+      </div>
+
+      <div className="tool-card__actions">
+        {!installed ? (
+          <button
+            className="tool-btn tool-btn--primary"
+            onClick={() => void handleInstall()}
+            disabled={busy || !hasGame}
+            aria-label={!hasGame ? '请先配置 Addons 目录' : '下载并安装 L4N Mod'}
+          >
+            一键安装
+          </button>
+        ) : (
+          <button className="tool-btn" onClick={() => void handleUninstall()} disabled={busy}>
+            卸载
+          </button>
+        )}
+        <span className="tool-card__footnote">
+          覆盖前自动备份、卸载可还原，绝不删除你的文件。
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function ToolsPage() {
   return (
     <div className="content-area tools-page">
@@ -555,6 +709,7 @@ export function ToolsPage() {
       <div className="tools-grid">
         <DxvkCard />
         <EightPlayersCard />
+        <L4nCard />
       </div>
     </div>
   );

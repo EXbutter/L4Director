@@ -634,6 +634,12 @@ interface AppState {
   fetchEightPlayersVersions: () => Promise<void>;
   selectEightPlayersVersion: (version: string) => Promise<void>;
   switchEightPlayersSourcemod: () => Promise<string | null>;
+  // ===== v1.4.0「工具 · L4N Mod」=====
+  l4nInfo: L4nInfo | null;
+  fetchL4n: () => Promise<void>;
+  installL4n: () => Promise<string | null>;
+  uninstallL4n: () => Promise<string | null>;
+  cancelL4n: () => Promise<void>;
 }
 
 // ===== v1.4.0「工具 · DXVK」=====
@@ -698,6 +704,23 @@ export interface EightPlayersInfo {
   selected_version: string | null;
   speed_testing: boolean;
   speed_result: { ok: boolean; speed_mbps: number; bytes_fetched: number; elapsed_ms: number; error: string | null } | null;
+}
+
+// ===== v1.4.0「工具 · L4N Mod」=====
+
+export interface L4nInfo {
+  workshop_id: string;
+  game_dir: string | null;
+  backup_dir: string | null;
+  installed: boolean;
+  file_count: number;
+  installed_at: number | null;
+  busy: boolean;
+  phase: string;
+  percent: number;
+  downloaded: number;
+  total: number;
+  error: string | null;
 }
 
 let API_BASE = 'http://127.0.0.1:8288';
@@ -1101,6 +1124,7 @@ export const useStore = create<AppState>((set, get) => ({
   diagnoseLoading: false,
   dxvkInfo: null,
   eightPlayersInfo: null,
+  l4nInfo: null,
   
   exportLogs: async () => {
     // 1) 后端在线时优先走后端 API（含 mods 快照等更完整信息）
@@ -2272,6 +2296,56 @@ export const useStore = create<AppState>((set, get) => ({
       const msg = '无法连接到后端服务';
       showToast(msg, 'error');
       return msg;
+    }
+  },
+
+  // ===== v1.4.0「工具 · L4N Mod」=====
+  fetchL4n: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/tools/l4n`);
+      if (!res.ok) return;
+      set({ l4nInfo: (await res.json()) as L4nInfo });
+    } catch {
+      /* 轮询失败静默 */
+    }
+  },
+  installL4n: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/tools/l4n/install`, { method: 'POST' });
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        const msg = data?.detail || '安装失败';
+        showToast(msg, 'error');
+        return msg;
+      }
+      return null;
+    } catch {
+      const msg = '无法连接到后端服务';
+      showToast(msg, 'error');
+      return msg;
+    }
+  },
+  uninstallL4n: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/tools/l4n/uninstall`, { method: 'POST' });
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        const msg = data?.detail || '卸载失败';
+        showToast(msg, 'error');
+        return msg;
+      }
+      return null;
+    } catch {
+      const msg = '无法连接到后端服务';
+      showToast(msg, 'error');
+      return msg;
+    }
+  },
+  cancelL4n: async () => {
+    try {
+      await fetch(`${API_BASE}/api/tools/l4n/cancel`, { method: 'POST' });
+    } catch {
+      /* ignore */
     }
   },
 

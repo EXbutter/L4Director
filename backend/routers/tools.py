@@ -1,8 +1,8 @@
-"""工具域路由：DXVK 一键安装、8 人插件一键安装。"""
+"""工具域路由：DXVK 一键安装、8 人插件一键安装、L4N Mod 一键安装。"""
 
 from fastapi import APIRouter, HTTPException
 
-from services import dxvk, eight_players
+from services import dxvk, eight_players, l4n_mod
 
 router = APIRouter()
 
@@ -110,6 +110,38 @@ def eight_players_uninstall():
 @router.post("/api/tools/eight-players/cancel")
 def eight_players_cancel():
     result = eight_players.cancel()
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error", "无法取消"))
+    return result
+
+
+@router.get("/api/tools/l4n")
+def l4n_info():
+    """L4N Mod 工具信息 + 当前状态（只读）。"""
+    return l4n_mod.tool_info()
+
+
+@router.post("/api/tools/l4n/install")
+def l4n_install():
+    """后台下载 L4N Mod 并解压覆盖到游戏根目录。"""
+    result = l4n_mod.start_install()
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error", "无法开始安装"))
+    return result
+
+
+@router.post("/api/tools/l4n/uninstall")
+def l4n_uninstall():
+    """卸载 L4N Mod：从备份还原覆盖的文件、删除新增的文件。"""
+    result = l4n_mod.start_uninstall()
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error", "无法卸载"))
+    return result
+
+
+@router.post("/api/tools/l4n/cancel")
+def l4n_cancel():
+    result = l4n_mod.cancel()
     if not result.get("ok"):
         raise HTTPException(status_code=400, detail=result.get("error", "无法取消"))
     return result
