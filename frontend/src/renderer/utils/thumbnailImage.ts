@@ -328,6 +328,9 @@ const WORKSHOP_TIMEOUT_MS = 3 * 60 * 1000;
 
 type Priority = 'high' | 'low';
 
+/** 调用方显式指定的优先级；不传则由 URL 自动判定（工坊 CDN → low，本地 → high） */
+export type ThumbnailPriority = 'high' | 'low' | 'auto';
+
 interface QueueTask {
   priority: Priority;
   /** 工坊任务的总超时截止时间（本地任务没有） */
@@ -415,13 +418,15 @@ export function getPreparedThumbnail(
   src: string,
   maxWidth: number = THUMB_MAX_WIDTH,
   maxHeight: number = THUMB_MAX_HEIGHT,
+  priority: ThumbnailPriority = 'auto',
 ): Promise<PreparedThumbnail | null> {
   const key = `${src}|${maxWidth}x${maxHeight}`;
   const cached = CACHE.get(key);
   if (cached) return cached;
 
-  const priority: Priority = isWorkshopThumbnail(src) ? 'low' : 'high';
-  const pending = runWithSlot(priority, () => buildThumbnail(src, maxWidth, maxHeight)).catch((err) => {
+  const resolved: Priority =
+    priority === 'auto' ? (isWorkshopThumbnail(src) ? 'low' : 'high') : priority;
+  const pending = runWithSlot(resolved, () => buildThumbnail(src, maxWidth, maxHeight)).catch((err) => {
     // 失败不缓存，下次仍可重试
     CACHE.delete(key);
     throw err;

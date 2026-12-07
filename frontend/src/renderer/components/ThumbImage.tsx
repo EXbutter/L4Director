@@ -3,6 +3,7 @@ import {
   getPreparedThumbnail,
   THUMB_MAX_HEIGHT,
   THUMB_MAX_WIDTH,
+  type ThumbnailPriority,
 } from '../utils/thumbnailImage';
 import {
   cardAnimationEnabled,
@@ -41,6 +42,14 @@ interface ThumbImageProps {
    * 实测整页掉到 2 FPS，比直接用 `<img>` 还糟。
    */
   lazy?: boolean;
+  /**
+   * 转码优先级：`high` 立即抢在队列前头，`low` 排在工坊列表之后，`auto` 按 URL
+   * 自动判定（工坊 CDN 封面 → low，本地封面 → high）。
+   *
+   * 工坊 Mod 详情栏里的大图 / 缩略条 / 依赖封面应该显式传 `high`：它们是用户
+   * 当前正在看的内容，不该被列表页里几百张卡片封面挤在后面。
+   */
+  priority?: ThumbnailPriority;
 }
 
 /**
@@ -80,6 +89,7 @@ export function ThumbImage({
   fallback,
   animation = 'viewport',
   lazy = false,
+  priority = 'auto',
 }: ThumbImageProps) {
   const [displaySrc, setDisplaySrc] = useState<string | null>(null);
   const [animated, setAnimated] = useState(false);
@@ -133,7 +143,7 @@ export function ThumbImage({
     setAnimUnavailable(false);
     setPainted(false);
 
-    getPreparedThumbnail(src, maxWidth, maxHeight)
+    getPreparedThumbnail(src, maxWidth, maxHeight, priority)
       .then((prepared) => {
         if (cancelled) return;
         // prepared 为 null 表示原图本身就够小且是静态图，直接用原地址
@@ -148,7 +158,7 @@ export function ThumbImage({
     return () => {
       cancelled = true;
     };
-  }, [ready, src, maxWidth, maxHeight]);
+  }, [ready, src, maxWidth, maxHeight, priority]);
 
   // 视口观测：进入就播，滚出即停。只有动图 + 开关打开时才需要观察，
   // 静态图没必要挂一个 observer 白占资源。`hover` 模式不挂 observer。

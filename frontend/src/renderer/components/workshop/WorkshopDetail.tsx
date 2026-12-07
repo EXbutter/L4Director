@@ -92,6 +92,7 @@ export function WorkshopDetail({ item, api, onClose, onQueue, onDownloadNow, onO
                 alt=""
                 maxWidth={960}
                 maxHeight={540}
+                priority="high"
               />
             </div>
           )}
@@ -114,6 +115,7 @@ export function WorkshopDetail({ item, api, onClose, onQueue, onDownloadNow, onO
                     maxWidth={160}
                     maxHeight={100}
                     animation="off"
+                    priority="high"
                   />
                 </button>
               ))}
@@ -173,6 +175,7 @@ export function WorkshopDetail({ item, api, onClose, onQueue, onDownloadNow, onO
                           maxWidth={96}
                           maxHeight={64}
                           animation="off"
+                          priority="high"
                         />
                       ) : (
                         <span className="wk-deps__cover--empty">?</span>
