@@ -17,6 +17,7 @@ GIF 动图（单张最大 28 MB）。Chromium 会把动图的**全部帧**解码
 import os
 import sys
 import tempfile
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -92,16 +93,23 @@ check('真 JPEG 不会被误判', backend_main.sniff_file_mime(fake) == 'image/j
 print('\n== 缓存策略 ==')
 backend_main.download_manager = lambda: SimpleNamespace(outdir=str(TMP / 'addons'))   # 没有本地封面那份
 
+# download_thumbnail 已 async 化（工坊封面走专用线程池），必须 await 才执行函数体
+
+
+def _await(coro):
+    return asyncio.run(coro)
+
+
 big = b'\xff\xd8\xff\xe0' + b'\x00' * (backend_main._THUMB_CACHE_MAX_FILE + 1024)
 backend_main.download_fetch_bytes = lambda url, **kw: big
-resp = backend_main.download_thumbnail('900000001', cdn, 320, 200)
+resp = _await(backend_main.download_thumbnail('900000001', cdn, 320, 200))
 check('超大封面不落盘（避免 28 MB 的动图把磁盘吃满）',
       not (cache / backend_main._thumb_cache_name('900000001', cdn, 320, 200)).exists())
 check('超大封面仍照常返回', getattr(resp, 'body', b'')[:2] == b'\xff\xd8')
 
 small = GIF_HEAD * 4
 backend_main.download_fetch_bytes = lambda url, **kw: small
-resp = backend_main.download_thumbnail('900000002', cdn, 320, 200)
+resp = _await(backend_main.download_thumbnail('900000002', cdn, 320, 200))
 saved = cache / backend_main._thumb_cache_name('900000002', cdn, 320, 200)
 check('常见尺寸的封面会落盘', saved.is_file() and saved.stat().st_size == len(small))
 check('落盘文件名带尺寸后缀（同一工坊条目的大图/小图分开放）',
@@ -114,7 +122,7 @@ def boom(url, **kw):
     calls['n'] += 1
     return small
 backend_main.download_fetch_bytes = boom
-r2 = backend_main.download_thumbnail('900000002', cdn, 320, 200)
+r2 = _await(backend_main.download_thumbnail('900000002', cdn, 320, 200))
 check('第二次直接命中磁盘缓存，不再联网', calls['n'] == 0 and r2.media_type == 'image/gif')
 
 # ---------------------------------------------------------------- 3b. 缓存键必须区分「同一个 Mod 的不同图」
@@ -133,7 +141,7 @@ check('尺寸不同 → 不同缓存名',
 
 # 旧的 <id>.jpg 不再命中是对的：那份是「多图共用一份」时代留下的，内容可能是错的
 backend_main.download_fetch_bytes = lambda url, **kw: small
-backend_main.download_thumbnail('900000004', cdn)
+_await(backend_main.download_thumbnail('900000004', cdn))
 check('不带 url 的旧缓存名 <id>.jpg 不再被写入',
       not (cache / '900000004.jpg').exists())
 

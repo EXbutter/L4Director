@@ -18,6 +18,7 @@ import os
 import shutil
 import sys
 import tempfile
+import asyncio
 from pathlib import Path
 
 TMP = Path(tempfile.mkdtemp(prefix='l4d2_tg_'))
@@ -98,14 +99,21 @@ resp = media_router.get_thumbnail(vpk_cover='abc123.jpg')
 check('缓存目录里的封面可读（走 vpk_cover）', resp is not None, type(resp).__name__)
 
 # ------------------------------------------------------ 5. wid 白名单
+# download_thumbnail 已改成 async def（工坊封面走专用线程池），必须用
+# asyncio.run 真正 await 才能触发函数体里的校验；同步调用只会拿到一个
+# 未被 await 的协程对象，永远「不抛错」。
+def _run(coro):
+    return asyncio.run(coro)
+
+
 expect_http(
     'wid 带路径穿越 → 400',
-    lambda: download_router.download_thumbnail(wid='../../secret'),
+    lambda: _run(download_router.download_thumbnail(wid='../../secret')),
     400,
 )
 expect_http(
     'wid 不是数字 → 400',
-    lambda: download_router.download_thumbnail(wid='abc'),
+    lambda: _run(download_router.download_thumbnail(wid='abc')),
     400,
 )
 

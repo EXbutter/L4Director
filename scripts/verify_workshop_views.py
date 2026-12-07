@@ -49,7 +49,8 @@ check('只认 list，其余一律回落 grid',
 check('切换后写回 localStorage', "localStorage.setItem('l4d2-workshop-view', mode)" in page)
 check('读写都在 try 里（隐私模式会抛）', page.count('catch') >= 2)
 check('两个按钮都有 aria-pressed', page.count('aria-pressed={viewMode') == 2)
-check('按钮有 title 提示', 'title="卡片视图"' in page and 'title="列表视图"' in page)
+check('按钮有 aria-label 提示（title tooltip 已按需求移除）',
+      'aria-label="卡片视图"' in page and 'aria-label="列表视图"' in page)
 check('容器按模式切 class', "viewMode === 'list' ? 'wk-list' : 'wk-grid'" in page)
 check('容器 key 带 viewMode（切换时重新错峰入场）', "key={viewMode}" in page)
 check('加载骨架也分模式', 'wk-skeleton--row' in page)
