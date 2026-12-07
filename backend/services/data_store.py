@@ -935,6 +935,9 @@ def add_server_favorite(name: str, address: str) -> dict:
         data = _read_data_raw()
         raw = data.get('server_favorites')
         favorites = [dict(s) for s in raw] if isinstance(raw, list) else []
+        # 去重：同地址不重复收藏
+        if any(s.get('address') == addr for s in favorites):
+            return dict(next(s for s in favorites if s.get('address') == addr))
         item = {
             'id': _server_id(favorites),
             'name': label,
@@ -945,6 +948,32 @@ def add_server_favorite(name: str, address: str) -> dict:
         data['server_favorites'] = favorites
         _write_data_raw(data)
         return dict(item)
+
+
+def update_server_favorite(server_id: str, **fields) -> bool:
+    """更新收藏的服务器信息（server_name / map / players / ping_ms 等）。
+
+    只写白名单字段，返回是否找到并更新。
+    """
+    allowed = {'name', 'server_name', 'map', 'players', 'max_players', 'ping_ms'}
+    updates = {k: v for k, v in fields.items() if k in allowed}
+    if not updates:
+        return False
+    with _file_lock:
+        data = _read_data_raw()
+        raw = data.get('server_favorites')
+        favorites = [dict(s) for s in raw] if isinstance(raw, list) else []
+        found = False
+        for s in favorites:
+            if s.get('id') == server_id:
+                s.update(updates)
+                found = True
+                break
+        if not found:
+            return False
+        data['server_favorites'] = favorites
+        _write_data_raw(data)
+        return True
 
 
 def remove_server_favorite(server_id: str) -> bool:

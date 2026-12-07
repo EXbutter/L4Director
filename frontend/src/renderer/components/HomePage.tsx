@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../store/useStore';
 import type { DiagnoseIssue, DiagnoseKpi } from '../store/useStore';
 import { confirmDialog } from './ConfirmDialog';
+import { showToast } from './Toast';
 import { VERSION_LABEL } from '../utils/appVersion';
 import { isCampaignMod } from '../utils/modRole';
 import { formatSize } from './workshop/types';
@@ -101,6 +102,9 @@ export function HomePage() {
     addServerFavorite,
     removeServerFavorite,
     joinServer,
+    refreshServerFavorite,
+    importServerHistory,
+    fetchCurrentServer,
   } = useStore(
     useShallow((s) => ({
       diagnoseReport: s.diagnoseReport,
@@ -119,6 +123,9 @@ export function HomePage() {
       addServerFavorite: s.addServerFavorite,
       removeServerFavorite: s.removeServerFavorite,
       joinServer: s.joinServer,
+      refreshServerFavorite: s.refreshServerFavorite,
+      importServerHistory: s.importServerHistory,
+      fetchCurrentServer: s.fetchCurrentServer,
     }))
   );
 
@@ -301,6 +308,9 @@ export function HomePage() {
   const [serverName, setServerName] = useState('');
   const [serverAddress, setServerAddress] = useState('');
   const [addingServer, setAddingServer] = useState(false);
+  const [importingHistory, setImportingHistory] = useState(false);
+  const [currentServerInfo, setCurrentServerInfo] = useState<{ address: string | null; info?: any }>({ address: null });
+  const [refreshingIds, setRefreshingIds] = useState<Set<string>>(new Set());
 
   // 进入主页时拉一次服务器收藏（后端在线时）
   useEffect(() => {
@@ -317,6 +327,7 @@ export function HomePage() {
       if (ok) {
         setServerName('');
         setServerAddress('');
+        await fetchServerFavorites();
       }
     } finally {
       setAddingServer(false);
@@ -329,6 +340,45 @@ export function HomePage() {
 
   const handleRemoveServer = async (id: string) => {
     await removeServerFavorite(id);
+  };
+
+  const handleRefreshServer = async (id: string) => {
+    if (refreshingIds.has(id)) return;
+    setRefreshingIds((prev) => new Set(prev).add(id));
+    try {
+      await refreshServerFavorite(id);
+    } finally {
+      setRefreshingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+  };
+
+  const handleImportHistory = async () => {
+    if (importingHistory) return;
+    setImportingHistory(true);
+    try {
+      const n = await importServerHistory(0);
+      if (n > 0) {
+        showToast(`已从 Steam 历史导入 ${n} 个服务器`, 'info');
+      } else {
+        showToast('没有新的服务器可导入（历史里的地址都已收藏）', 'info');
+      }
+    } finally {
+      setImportingHistory(false);
+    }
+  };
+
+  const handleDetectCurrent = async () => {
+    const r = await fetchCurrentServer();
+    setCurrentServerInfo({ address: r.address, info: r.info });
+    if (r.address) {
+      showToast(`当前服务器：${r.address}`, 'info');
+    } else {
+      showToast('未检测到游戏正在连接服务器', 'info');
+    }
   };
 
   return (
@@ -672,8 +722,37 @@ export function HomePage() {
           <section className="home-panel">
             <div className="home-panel__head">
               <h2>服务器</h2>
-              <span className="home-panel__sub">Servers</span>
+              <div className="home-server__toolbar">
+                <button
+                  className="home-server__tool"
+                  onClick={() => void handleDetectCurrent()}
+                  aria-label="识别当前正在玩的服务器"
+                >
+                  识别当前
+                </button>
+                <button
+                  className="home-server__tool"
+                  onClick={() => void handleImportHistory()}
+                  disabled={importingHistory}
+                  aria-label="从 Steam 历史导入玩过的服务器"
+                >
+                  {importingHistory ? '导入中…' : '导入历史'}
+                </button>
+              </div>
             </div>
+
+            {currentServerInfo.address && (
+              <div className="home-server__current">
+                当前服务器：
+                <code>{currentServerInfo.address}</code>
+                {currentServerInfo.info?.ok && (
+                  <span className="home-server__current-name">
+                    {currentServerInfo.info.name}
+                    {currentServerInfo.info.ping_ms != null && ` · ${currentServerInfo.info.ping_ms}ms`}
+                  </span>
+                )}
+              </div>
+            )}
 
             <div className="home-server">
               <div className="home-server__form">
@@ -708,30 +787,60 @@ export function HomePage() {
 
               <div className="home-server__list">
                 {serverFavorites.length === 0 ? (
-                  <div className="home-server__empty">还没有收藏的服务器</div>
+                  <div className="home-server__empty">
+                    还没有收藏的服务器。点「导入历史」可一键导入玩过的服务器。
+                  </div>
                 ) : (
-                  serverFavorites.map((srv) => (
-                    <div key={srv.id} className="home-server__item">
-                      <div className="home-server__meta">
-                        <span className="home-server__name">{srv.name}</span>
-                        <span className="home-server__addr">{srv.address}</span>
+                  serverFavorites.map((srv) => {
+                    const displayName = srv.server_name || srv.name || srv.address;
+                    return (
+                      <div key={srv.id} className="home-server__item">
+                        <div className="home-server__meta">
+                          <span className="home-server__name" title={displayName}>{displayName}</span>
+                          <span className="home-server__addr">
+                            {srv.address}
+                            {srv.map && <span className="home-server__map"> · {srv.map}</span>}
+                            {srv.players != null && srv.max_players != null && (
+                              <span className="home-server__players">
+                                {' · '}{srv.players}/{srv.max_players} 人
+                              </span>
+                            )}
+                            {srv.ping_ms != null && (
+                              <span
+                                className={`home-server__ping${
+                                  srv.ping_ms < 80 ? ' is-good' : srv.ping_ms < 150 ? ' is-mid' : ' is-bad'
+                                }`}
+                              >
+                                {' · '}{srv.ping_ms}ms
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                        <button
+                          className="home-server__refresh"
+                          onClick={() => void handleRefreshServer(srv.id)}
+                          disabled={refreshingIds.has(srv.id)}
+                          aria-label="刷新服务器信息"
+                        >
+                          {refreshingIds.has(srv.id) ? '…' : '⟳'}
+                        </button>
+                        <button
+                          className="home-server__join"
+                          onClick={() => void handleJoinServer(srv.address)}
+                          aria-label="通过 Steam 加入这个服务器"
+                        >
+                          加入
+                        </button>
+                        <button
+                          className="home-server__del"
+                          onClick={() => void handleRemoveServer(srv.id)}
+                          aria-label="删除收藏"
+                        >
+                          ✕
+                        </button>
                       </div>
-                      <button
-                        className="home-server__join"
-                        onClick={() => void handleJoinServer(srv.address)}
-                        aria-label="通过 Steam 加入这个服务器"
-                      >
-                        加入
-                      </button>
-                      <button
-                        className="home-server__del"
-                        onClick={() => void handleRemoveServer(srv.id)}
-                        aria-label="删除收藏"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>

@@ -26,6 +26,31 @@ export interface ServerFavorite {
   name: string;
   address: string;
   created_at?: string;
+  /** A2S_INFO 查到的服务器名（与 name 区分：name 是用户备注，server_name 是真实服务器名） */
+  server_name?: string;
+  map?: string;
+  players?: number;
+  max_players?: number;
+  ping_ms?: number;
+}
+
+/** A2S_INFO 查询结果（后端 /api/servers/query 与 refresh 返回） */
+export interface ServerQueryResult {
+  ok: boolean;
+  host?: string;
+  port?: number;
+  name?: string;
+  map?: string;
+  players?: number;
+  max_players?: number;
+  ping_ms?: number;
+  error?: string;
+}
+
+/** Steam 历史里的服务器条目 */
+export interface ServerHistoryEntry {
+  address: string;
+  last_played: number;
 }
 
 
@@ -454,6 +479,16 @@ interface AppState {
   removeServerFavorite: (serverId: string) => Promise<boolean>;
   /** 加入服务器：返回 steam://connect 深链并交给主进程打开；失败返回 null */
   joinServer: (address: string) => Promise<string | null>;
+  /** 查询单个服务器信息（名称/地图/人数/延迟） */
+  queryServer: (address: string) => Promise<ServerQueryResult>;
+  /** 刷新一条收藏的服务器信息并写回 */
+  refreshServerFavorite: (serverId: string) => Promise<ServerQueryResult>;
+  /** 读 Steam 服务器历史（按最近玩倒序） */
+  fetchServerHistory: () => Promise<ServerHistoryEntry[]>;
+  /** 从 Steam 历史导入到收藏（去重），返回导入条数 */
+  importServerHistory: (limit?: number) => Promise<number>;
+  /** 识别游戏当前连着的服务器地址 */
+  fetchCurrentServer: () => Promise<{ address: string | null; info?: ServerQueryResult; note?: string }>;
 
   /**
    * 新建整合包。`modNames` 可选：创建时直接带上成员（「把已启用 Mod 一键导入」用），
@@ -1446,6 +1481,87 @@ export const useStore = create<AppState>((set, get) => ({
     } catch {
       showToast('加入服务器失败：无法连接到后端服务', 'error');
       return null;
+    }
+  },
+
+  queryServer: async (address) => {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE}/api/servers/query`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address }),
+      }, 6000);
+      return (await res.json().catch(() => ({} as any))) as ServerQueryResult;
+    } catch {
+      return { ok: false, error: '无法连接到后端服务' };
+    }
+  },
+
+  refreshServerFavorite: async (serverId) => {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE}/api/servers/${encodeURIComponent(serverId)}/refresh`, {
+        method: 'POST',
+      }, 6000);
+      const data = (await res.json().catch(() => ({} as any))) as ServerQueryResult;
+      if (data.ok) {
+        set((state) => ({
+          serverFavorites: state.serverFavorites.map((s) =>
+            s.id === serverId
+              ? { ...s, server_name: data.name, map: data.map, players: data.players, max_players: data.max_players, ping_ms: data.ping_ms }
+              : s,
+          ),
+        }));
+      }
+      return data;
+    } catch {
+      return { ok: false, error: '无法连接到后端服务' };
+    }
+  },
+
+  fetchServerHistory: async () => {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE}/api/servers/history`, {}, 8000);
+      if (!res.ok) return [];
+      const data = await res.json().catch(() => ({} as any));
+      return (Array.isArray(data.servers) ? data.servers : []) as ServerHistoryEntry[];
+    } catch {
+      return [];
+    }
+  },
+
+  importServerHistory: async (limit = 0) => {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE}/api/servers/import-history`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ limit }),
+      }, 10000);
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        showToast(data.detail || '导入失败', 'error');
+        return 0;
+      }
+      const n = typeof data.imported === 'number' ? data.imported : 0;
+      await get().fetchServerFavorites();
+      return n;
+    } catch {
+      showToast('导入失败：无法连接到后端服务', 'error');
+      return 0;
+    }
+  },
+
+  fetchCurrentServer: async () => {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE}/api/servers/current`, {}, 8000);
+      if (!res.ok) return { address: null };
+      const data = await res.json().catch(() => ({} as any));
+      return {
+        address: typeof data.address === 'string' ? data.address : null,
+        info: data.info,
+        note: data.note,
+      };
+    } catch {
+      return { address: null };
     }
   },
 

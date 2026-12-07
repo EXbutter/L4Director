@@ -1075,6 +1075,101 @@
   }
 }
 
+.home-server__toolbar {
+  display: flex;
+  gap: 6px;
+}
+
+.home-server__tool {
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent-text);
+  font-size: 11px;
+  font-family: var(--font-family);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+
+  &:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border-color: var(--accent);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
+.home-server__current {
+  margin-bottom: 8px;
+  padding: 7px 10px;
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  border-radius: 8px;
+  background: rgba(34, 197, 94, 0.08);
+  font-size: 12px;
+  color: var(--text-secondary);
+
+  code {
+    font-family: var(--font-mono);
+    color: var(--text-primary);
+    margin: 0 4px;
+  }
+
+  &-name {
+    display: block;
+    margin-top: 2px;
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+}
+
+.home-server__refresh {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  cursor: pointer;
+  transition: color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+
+  &:hover:not(:disabled) {
+    color: var(--accent-text);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
+.home-server__map,
+.home-server__players {
+  color: var(--text-muted);
+}
+
+.home-server__ping {
+  font-variant-numeric: tabular-nums;
+
+  &.is-good {
+    color: #22c55e;
+  }
+
+  &.is-mid {
+    color: #f97316;
+  }
+
+  &.is-bad {
+    color: #ef4444;
+  }
+}
+
 // === 主页子容器入场 ===
 // 与内容区 sectionRise（ContentArea.scss）同一方向/节奏：从左侧推入 + 淡入，
 // --dur-slow / --ease-soft，按阅读顺序 45ms 递进错峰。
