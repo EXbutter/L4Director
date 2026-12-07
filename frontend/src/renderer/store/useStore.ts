@@ -477,6 +477,8 @@ interface AppState {
   addServerFavorite: (name: string, address: string) => Promise<boolean>;
   /** 删除一条服务器收藏 */
   removeServerFavorite: (serverId: string) => Promise<boolean>;
+  /** 一键清空所有服务器收藏，返回删除条数 */
+  clearServerFavorites: () => Promise<number>;
   /** 加入服务器：返回 steam://connect 深链并交给主进程打开；失败返回 null */
   joinServer: (address: string) => Promise<string | null>;
   /** 查询单个服务器信息（名称/地图/人数/延迟） */
@@ -1452,6 +1454,25 @@ export const useStore = create<AppState>((set, get) => ({
     } catch {
       showToast('删除失败：无法连接到后端服务', 'error');
       return false;
+    }
+  },
+
+  clearServerFavorites: async () => {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE}/api/servers`, {
+        method: 'DELETE',
+      }, 8000);
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        showToast(data.detail || '清空失败', 'error');
+        return 0;
+      }
+      const n = typeof data.removed === 'number' ? data.removed : 0;
+      set({ serverFavorites: [] });
+      return n;
+    } catch {
+      showToast('清空失败：无法连接到后端服务', 'error');
+      return 0;
     }
   },
 

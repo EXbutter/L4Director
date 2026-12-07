@@ -990,6 +990,20 @@ def remove_server_favorite(server_id: str) -> bool:
         return True
 
 
+def clear_server_favorites() -> int:
+    """一键清空所有服务器收藏，返回删除条数。"""
+    with _file_lock:
+        data = _read_data_raw()
+        raw = data.get('server_favorites')
+        favorites = [dict(s) for s in raw] if isinstance(raw, list) else []
+        n = len(favorites)
+        if not n:
+            return 0
+        data['server_favorites'] = []
+        _write_data_raw(data)
+        return n
+
+
 # ===== Settings API =====
 
 def get_setting(key: str, default=None):

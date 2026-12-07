@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException
 
 from services.data_store import (
     add_server_favorite,
+    clear_server_favorites,
     get_server_favorites,
     remove_server_favorite,
     update_server_favorite,
@@ -90,6 +91,13 @@ def delete_server(server_id: str):
     if not remove_server_favorite(server_id):
         raise HTTPException(status_code=404, detail="服务器收藏不存在")
     return {"ok": True}
+
+
+@router.delete("/api/servers")
+def clear_servers():
+    """一键清空所有服务器收藏。"""
+    n = clear_server_favorites()
+    return {"ok": True, "removed": n}
 
 
 @router.post("/api/servers/join")

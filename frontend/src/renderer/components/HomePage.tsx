@@ -105,6 +105,7 @@ export function HomePage() {
     refreshServerFavorite,
     importServerHistory,
     fetchCurrentServer,
+    clearServerFavorites,
   } = useStore(
     useShallow((s) => ({
       diagnoseReport: s.diagnoseReport,
@@ -126,6 +127,7 @@ export function HomePage() {
       refreshServerFavorite: s.refreshServerFavorite,
       importServerHistory: s.importServerHistory,
       fetchCurrentServer: s.fetchCurrentServer,
+      clearServerFavorites: s.clearServerFavorites,
     }))
   );
 
@@ -378,6 +380,25 @@ export function HomePage() {
       showToast(`当前服务器：${r.address}`, 'info');
     } else {
       showToast('未检测到游戏正在连接服务器', 'info');
+    }
+  };
+
+  const handleClearServers = async () => {
+    if (serverFavorites.length === 0) return;
+    const ok = await confirmDialog({
+      title: '清空服务器收藏',
+      tone: 'warning',
+      description: (
+        <>
+          将删除全部 <strong>{serverFavorites.length}</strong> 条服务器收藏，此操作不可撤销。
+        </>
+      ),
+      confirmText: '清空',
+    });
+    if (!ok) return;
+    const n = await clearServerFavorites();
+    if (n > 0) {
+      showToast(`已清空 ${n} 条收藏`, 'info');
     }
   };
 
@@ -738,6 +759,15 @@ export function HomePage() {
                 >
                   {importingHistory ? '导入中…' : '导入历史'}
                 </button>
+                {serverFavorites.length > 0 && (
+                  <button
+                    className="home-server__tool home-server__tool--danger"
+                    onClick={() => void handleClearServers()}
+                    aria-label="清空所有服务器收藏"
+                  >
+                    清空
+                  </button>
+                )}
               </div>
             </div>
 

@@ -2,6 +2,7 @@
  "DELETE /api/custom-tags/{name}",
  "DELETE /api/mods/{mod_name}",
  "DELETE /api/packs/{pack_id}",
+ "DELETE /api/servers",
  "DELETE /api/servers/{server_id}",
  "GET /api/auth/steam/avatar",
  "GET /api/auth/steam/status",

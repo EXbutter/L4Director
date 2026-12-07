@@ -25,6 +25,20 @@ def test_服务器收藏增删查(client):
     assert client.delete('/api/servers/nope').status_code == 404
 
 
+def test_服务器一键清空(client):
+    client.post('/api/servers', json={'address': '1.2.3.4:27015'})
+    client.post('/api/servers', json={'address': '5.6.7.8:27015'})
+    assert len(client.get('/api/servers').json()['servers']) == 2
+
+    res = client.delete('/api/servers')
+    assert res.status_code == 200
+    assert res.json()['removed'] == 2
+    assert client.get('/api/servers').json() == {'servers': []}
+
+    # 再清空一次 → 0
+    assert client.delete('/api/servers').json()['removed'] == 0
+
+
 def test_服务器地址校验(client):
     # 缺端口 → 后端允许补默认端口
     res = client.post('/api/servers', json={'address': 'example.com'})
