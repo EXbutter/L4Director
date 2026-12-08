@@ -692,6 +692,10 @@ export function MyModsPage() {
   const [customDeps, setCustomDeps] = useState<string[]>([]);
   const [customDepDraft, setCustomDepDraft] = useState('');
   const [customDepSaving, setCustomDepSaving] = useState(false);
+  // 自定义依赖输入框的下拉筛选：depDropdownOpen = 是否展开，depHoverIndex = 键盘高亮项
+  const [depDropdownOpen, setDepDropdownOpen] = useState(false);
+  const [depHoverIndex, setDepHoverIndex] = useState(0);
+  const depDropdownRef = useRef<HTMLDivElement | null>(null);
   const detailExitTimer = useRef<number | null>(null);
   const detailDrawerRef = useRef<HTMLDivElement | null>(null);
   const [hintSnapshot, setHintSnapshot] = useState<ConflictDetail[]>([]);
@@ -1135,9 +1139,9 @@ export function MyModsPage() {
     })();
   }, [mods, fetchModDependencies]);
 
-  /** 添加一条自定义依赖 */
-  const handleAddCustomDep = async () => {
-    const name = customDepDraft.trim();
+  /** 添加一条自定义依赖（可选指定依赖名，不传则用输入框当前内容） */
+  const handleAddCustomDep = async (explicitName?: string) => {
+    const name = (explicitName ?? customDepDraft).trim();
     if (!name || customDepSaving || !detailModName) return;
     setCustomDepSaving(true);
     try {
@@ -1146,11 +1150,27 @@ export function MyModsPage() {
       if (saved.length) {
         setCustomDeps(saved);
         setCustomDepDraft('');
+        setDepDropdownOpen(false);
+        setDepHoverIndex(0);
       }
     } finally {
       setCustomDepSaving(false);
     }
   };
+
+  /** 自定义依赖输入框的筛选候选：按关键字匹配本地 Mod（排除自身与已添加的） */
+  const depCandidates = useMemo(() => {
+    const q = customDepDraft.trim().toLowerCase();
+    const currentName = detailModName;
+    return mods.filter((m) => {
+      if (m.name === currentName) return false;
+      if (customDeps.includes(m.name) || customDeps.includes(getModTitle(m))) return false;
+      if (!q) return true;
+      const title = getModTitle(m).toLowerCase();
+      const name = m.name.toLowerCase();
+      return title.includes(q) || name.includes(q) || (m.vpk_title || '').toLowerCase().includes(q);
+    }).slice(0, 20);
+  }, [customDepDraft, mods, customDeps, detailModName]);
 
   /** 删除一条自定义依赖 */
   const handleRemoveCustomDep = async (name: string) => {
@@ -1176,6 +1196,18 @@ export function MyModsPage() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [detailModName, closeDetailDrawer]);
+
+  // 自定义依赖下拉：点击外部关闭
+  useEffect(() => {
+    if (!depDropdownOpen) return;
+    const onDoc = (e: MouseEvent) => {
+      if (depDropdownRef.current && !depDropdownRef.current.contains(e.target as Node)) {
+        setDepDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, [depDropdownOpen]);
 
   const [submenuOnLeft, setSubmenuOnLeft] = useState(false);
   const [categoryOffset, setCategoryOffset] = useState(0);
@@ -3425,17 +3457,36 @@ export function MyModsPage() {
                       ))}
                     </div>
                   )}
-                  <div className="detail-drawer__dep-add">
+                  <div className="detail-drawer__dep-add" ref={depDropdownRef}>
                     <input
                       className="detail-drawer__dep-input"
                       type="text"
-                      placeholder="输入依赖的 Mod 名，回车添加"
+                      placeholder="搜索本地 Mod 名，点击/回车添加"
                       value={customDepDraft}
-                      onChange={(e) => setCustomDepDraft(e.target.value)}
+                      onChange={(e) => {
+                        setCustomDepDraft(e.target.value);
+                        setDepDropdownOpen(true);
+                        setDepHoverIndex(0);
+                      }}
+                      onFocus={() => setDepDropdownOpen(true)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
+                        if (e.key === 'ArrowDown') {
                           e.preventDefault();
-                          void handleAddCustomDep();
+                          setDepHoverIndex((i) => Math.min(i + 1, depCandidates.length - 1));
+                        } else if (e.key === 'ArrowUp') {
+                          e.preventDefault();
+                          setDepHoverIndex((i) => Math.max(i - 1, 0));
+                        } else if (e.key === 'Enter') {
+                          e.preventDefault();
+                          if (depDropdownOpen && depCandidates[depHoverIndex]) {
+                            void handleAddCustomDep(getModTitle(depCandidates[depHoverIndex]));
+                          } else if (customDepDraft.trim()) {
+                            void handleAddCustomDep();
+                          }
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setDepDropdownOpen(false);
                         }
                       }}
                       spellCheck={false}
@@ -3448,6 +3499,33 @@ export function MyModsPage() {
                     >
                       {customDepSaving ? '…' : '+'}
                     </button>
+
+                    {/* 下拉候选：打字筛选本地 Mod */}
+                    {depDropdownOpen && (
+                      <div className="detail-drawer__dep-dropdown">
+                        {depCandidates.length === 0 ? (
+                          <div className="detail-drawer__dep-dropdown-empty">
+                            没有匹配的 Mod
+                          </div>
+                        ) : (
+                          depCandidates.map((m, i) => {
+                            const display = getModTitle(m);
+                            return (
+                              <button
+                                key={m.path || m.name}
+                                type="button"
+                                className={`detail-drawer__dep-option${i === depHoverIndex ? ' is-active' : ''}`}
+                                onMouseEnter={() => setDepHoverIndex(i)}
+                                onClick={() => void handleAddCustomDep(display)}
+                              >
+                                <span className="detail-drawer__dep-option-title" title={display}>{display}</span>
+                                <span className="detail-drawer__dep-option-name">{m.name}</span>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
                   </div>
                 </section>
               </div>
