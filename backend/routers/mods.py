@@ -17,6 +17,7 @@ from services.data_store import (
     add_custom_tag,
     get_custom_tags,
     get_mod_dependencies,
+    get_mod_dependents,
     get_mod_display_name,
     get_prefs_dirty,
     remove_custom_tag,
@@ -562,6 +563,20 @@ def get_mod_dependencies_api(mod_name: str):
     from urllib.parse import unquote
     mod_name = unquote(mod_name)
     return {"dependencies": get_mod_dependencies(mod_name)}
+
+
+@router.get("/api/mods/{mod_name}/dependents")
+def get_mod_dependents_api(mod_name: str, aliases: Optional[str] = None):
+    """反向依赖：哪些 Mod 在自定义依赖里声明了当前这个 Mod。
+
+    `aliases` 查询参数传等价写法（display_name / vpk_title），逗号分隔。
+    """
+    from urllib.parse import unquote
+    mod_name = unquote(mod_name)
+    alias_list = []
+    if aliases:
+        alias_list = [unquote(a).strip() for a in aliases.split(',') if a.strip()]
+    return {"dependents": get_mod_dependents(mod_name, alias_list)}
 
 
 @router.post("/api/mods/{mod_name}/dependencies")

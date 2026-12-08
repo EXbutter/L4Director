@@ -383,6 +383,29 @@ def set_mod_dependencies(mod_name: str, dependencies: list[str]) -> list[str]:
     return list(meta.dependencies)
 
 
+def get_mod_dependents(mod_name: str, aliases: Optional[list[str]] = None) -> list[str]:
+    """反向依赖：找出哪些 Mod 在自定义依赖里声明了 `mod_name`。
+
+    `aliases` 是 `mod_name` 的等价写法（display_name / vpk_title），
+    因为自定义依赖里用户填的可能是有标题的显示名，也可能是文件名。
+    """
+    names = {mod_name}
+    if aliases:
+        names.update(str(a).strip() for a in aliases if str(a).strip())
+    with _file_lock:
+        data = _read_data_raw()
+        out = []
+        for owner_name, raw in data.get('mod_metas', {}).items():
+            deps = raw.get('dependencies') if isinstance(raw, dict) else None
+            if not deps:
+                continue
+            for d in deps:
+                if str(d).strip() in names:
+                    out.append(owner_name)
+                    break
+        return out
+
+
 def set_mod_category(mod_name: str, category: Optional[str]):
     """Set category override for a mod."""
     meta = get_mod_meta(mod_name)

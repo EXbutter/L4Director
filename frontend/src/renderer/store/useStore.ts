@@ -635,6 +635,8 @@ interface AppState {
   fetchModDependencies: (modName: string) => Promise<string[]>;
   /** 设置某个 Mod 的自定义依赖（整体替换） */
   setModDependencies: (modName: string, dependencies: string[]) => Promise<string[]>;
+  /** 读某个 Mod 的反向依赖（哪些 Mod 声明依赖了它） */
+  fetchModDependents: (modName: string, aliases?: string[]) => Promise<string[]>;
   confirmDeleteMod: (modName: string) => Promise<void>;
   setDeleteConfirmMod: (modName: string | null) => void;
   deleteConfirmMod: string | null;
@@ -2974,6 +2976,20 @@ export const useStore = create<AppState>((set, get) => ({
       return Array.isArray(data.dependencies) ? data.dependencies : [];
     } catch {
       showToast('保存依赖失败：无法连接到后端服务', 'error');
+      return [];
+    }
+  },
+
+  fetchModDependents: async (modName, aliases = []) => {
+    try {
+      const q = aliases.length
+        ? `?aliases=${encodeURIComponent(aliases.join(','))}`
+        : '';
+      const res = await fetch(`${API_BASE}/api/mods/${encodeURIComponent(modName)}/dependents${q}`);
+      if (!res.ok) return [];
+      const data = await res.json().catch(() => ({} as any));
+      return Array.isArray(data.dependents) ? data.dependents : [];
+    } catch {
       return [];
     }
   },

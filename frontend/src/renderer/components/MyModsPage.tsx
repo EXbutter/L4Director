@@ -535,7 +535,7 @@ export function MyModsPage() {
     getModDisplayName, setModTags, customTags, createCustomTag, deleteCustomTag,
     workshopUpdates, checkWorkshopUpdates, cancelWorkshopCheck, applyWorkshopUpdates,
     fetchAddonlistOrder, reorderAddonlist, applyModMix,
-    fetchModDependencies, setModDependencies,
+    fetchModDependencies, setModDependencies, fetchModDependents,
   } = useStore(useShallow((s) => ({
     mods: s.mods, packs: s.packs, fetchMods: s.fetchMods, refreshAll: s.refreshAll,
     fetchModsSilently: s.fetchModsSilently,
@@ -551,6 +551,7 @@ export function MyModsPage() {
     fetchAddonlistOrder: s.fetchAddonlistOrder, reorderAddonlist: s.reorderAddonlist,
     applyModMix: s.applyModMix,
     fetchModDependencies: s.fetchModDependencies, setModDependencies: s.setModDependencies,
+    fetchModDependents: s.fetchModDependents,
   })));
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState('name-asc');
@@ -692,6 +693,8 @@ export function MyModsPage() {
   const [customDeps, setCustomDeps] = useState<string[]>([]);
   const [customDepDraft, setCustomDepDraft] = useState('');
   const [customDepSaving, setCustomDepSaving] = useState(false);
+  // 反向依赖（哪些 Mod 声明依赖了当前 Mod）
+  const [dependents, setDependents] = useState<string[]>([]);
   // 自定义依赖输入框的下拉筛选：depDropdownOpen = 是否展开，depHoverIndex = 键盘高亮项
   const [depDropdownOpen, setDepDropdownOpen] = useState(false);
   const [depHoverIndex, setDepHoverIndex] = useState(0);
@@ -1100,11 +1103,20 @@ export function MyModsPage() {
     setDepList([]);
     setCustomDeps([]);
     setCustomDepDraft('');
+    setDependents([]);
 
     const target = mods.find((m) => m.name === modName);
 
     // 自定义依赖：所有 Mod 都能设（本地 Mod 尤其需要，因为没有工坊依赖可查）
     fetchModDependencies(modName).then((deps) => setCustomDeps(deps));
+
+    // 反向依赖：把当前 Mod 的「文件名 / 显示名 / vpk 标题」都当别名去匹配，
+    // 因为别的 Mod 声明依赖时填的可能是任意一种写法
+    if (target) {
+      const aliases = [target.name, target.display_name, target.vpk_title]
+        .filter((x): x is string => Boolean(x && x.trim()));
+      fetchModDependents(modName, aliases).then((ds) => setDependents(ds));
+    }
 
     // 工坊 Mod 才有可查的前置依赖链；本地 Mod 只展示详情 + 自定义依赖
     const wid = target?.workshop_id;
@@ -1137,7 +1149,7 @@ export function MyModsPage() {
         setDepLoading(false);
       }
     })();
-  }, [mods, fetchModDependencies]);
+  }, [mods, fetchModDependencies, fetchModDependents]);
 
   /** 添加一条自定义依赖（可选指定依赖名，不传则用输入框当前内容） */
   const handleAddCustomDep = async (explicitName?: string) => {
@@ -3541,6 +3553,31 @@ export function MyModsPage() {
                       </div>
                     )}
                   </div>
+                </section>
+
+                {/* ── 被依赖（反向依赖，所有 Mod）── */}
+                <section className="detail-drawer__section">
+                  <h4>被依赖</h4>
+                  {dependents.length === 0 ? (
+                    <div className="detail-drawer__hint">还没有别的 Mod 声明依赖它。</div>
+                  ) : (
+                    <div className="detail-drawer__deps">
+                      {dependents.map((d) => {
+                        const owner = mods.find((m) => m.name === d);
+                        const display = owner ? getModTitle(owner) : d;
+                        return (
+                          <div key={d} className="detail-drawer__dep">
+                            <div className="detail-drawer__dep-main">
+                              <span className="detail-drawer__dep-title" title={display}>{display}</span>
+                              {owner && owner.name !== display && (
+                                <span className="detail-drawer__dep-id">{owner.name}</span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </section>
               </div>
             </div>

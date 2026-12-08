@@ -29,6 +29,7 @@
  "GET /api/mods/stream",
  "GET /api/mods/{mod_name}/conflict-hints",
  "GET /api/mods/{mod_name}/dependencies",
+ "GET /api/mods/{mod_name}/dependents",
  "GET /api/mods/{mod_name}/display-name",
  "GET /api/packs",
  "GET /api/servers",
