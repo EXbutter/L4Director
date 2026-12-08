@@ -631,6 +631,10 @@ interface AppState {
   renameModDisplayName: (modName: string, newDisplayName: string) => void;
   getModDisplayName: (modName: string) => string | null;
   setModCategory: (modName: string, category: string | null) => Promise<void>;
+  /** 读某个 Mod 的自定义依赖（用户手动声明） */
+  fetchModDependencies: (modName: string) => Promise<string[]>;
+  /** 设置某个 Mod 的自定义依赖（整体替换） */
+  setModDependencies: (modName: string, dependencies: string[]) => Promise<string[]>;
   confirmDeleteMod: (modName: string) => Promise<void>;
   setDeleteConfirmMod: (modName: string | null) => void;
   deleteConfirmMod: string | null;
@@ -2943,6 +2947,36 @@ export const useStore = create<AppState>((set, get) => ({
   },
 
   setDeleteConfirmMod: (modName) => set({ deleteConfirmMod: modName }),
+
+  fetchModDependencies: async (modName) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/mods/${encodeURIComponent(modName)}/dependencies`);
+      if (!res.ok) return [];
+      const data = await res.json().catch(() => ({} as any));
+      return Array.isArray(data.dependencies) ? data.dependencies : [];
+    } catch {
+      return [];
+    }
+  },
+
+  setModDependencies: async (modName, dependencies) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/mods/${encodeURIComponent(modName)}/dependencies`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dependencies }),
+      });
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        showToast(data.detail || '保存依赖失败', 'error');
+        return [];
+      }
+      return Array.isArray(data.dependencies) ? data.dependencies : [];
+    } catch {
+      showToast('保存依赖失败：无法连接到后端服务', 'error');
+      return [];
+    }
+  },
 
   getModDisplayName: (modName) => {
     const names = loadModDisplayNames();

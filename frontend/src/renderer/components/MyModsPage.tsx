@@ -535,6 +535,7 @@ export function MyModsPage() {
     getModDisplayName, setModTags, customTags, createCustomTag, deleteCustomTag,
     workshopUpdates, checkWorkshopUpdates, cancelWorkshopCheck, applyWorkshopUpdates,
     fetchAddonlistOrder, reorderAddonlist, applyModMix,
+    fetchModDependencies, setModDependencies,
   } = useStore(useShallow((s) => ({
     mods: s.mods, packs: s.packs, fetchMods: s.fetchMods, refreshAll: s.refreshAll,
     fetchModsSilently: s.fetchModsSilently,
@@ -549,6 +550,7 @@ export function MyModsPage() {
     cancelWorkshopCheck: s.cancelWorkshopCheck, applyWorkshopUpdates: s.applyWorkshopUpdates,
     fetchAddonlistOrder: s.fetchAddonlistOrder, reorderAddonlist: s.reorderAddonlist,
     applyModMix: s.applyModMix,
+    fetchModDependencies: s.fetchModDependencies, setModDependencies: s.setModDependencies,
   })));
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState('name-asc');
@@ -686,6 +688,10 @@ export function MyModsPage() {
   const [depLoading, setDepLoading] = useState(false);
   const [depError, setDepError] = useState('');
   const [depList, setDepList] = useState<{ id: string; title: string; downloaded: boolean; enabled: boolean }[]>([]);
+  // 自定义依赖（用户手动声明的 Mod 名列表，可与工坊依赖并存）
+  const [customDeps, setCustomDeps] = useState<string[]>([]);
+  const [customDepDraft, setCustomDepDraft] = useState('');
+  const [customDepSaving, setCustomDepSaving] = useState(false);
   const detailExitTimer = useRef<number | null>(null);
   const detailDrawerRef = useRef<HTMLDivElement | null>(null);
   const [hintSnapshot, setHintSnapshot] = useState<ConflictDetail[]>([]);
@@ -1076,18 +1082,27 @@ export function MyModsPage() {
       setDetailClosing(false);
       setDepList([]);
       setDepError('');
+      setCustomDeps([]);
+      setCustomDepDraft('');
     }, 260);
   }, [detailClosing]);
 
-  /** 打开右侧详细抽屉：展示 mod 基本信息，并查工坊前置依赖（若有） */
+  /** 打开右侧详细抽屉：展示 mod 基本信息，并查工坊前置依赖（若有）+ 自定义依赖 */
   const openDetailDrawer = useCallback((modName: string) => {
     setDetailModName(modName);
     setDetailClosing(false);
     setDepLoading(false);
     setDepError('');
     setDepList([]);
-    // 工坊 Mod 才有可查的前置依赖链；本地 Mod 只展示详情
+    setCustomDeps([]);
+    setCustomDepDraft('');
+
     const target = mods.find((m) => m.name === modName);
+
+    // 自定义依赖：所有 Mod 都能设（本地 Mod 尤其需要，因为没有工坊依赖可查）
+    fetchModDependencies(modName).then((deps) => setCustomDeps(deps));
+
+    // 工坊 Mod 才有可查的前置依赖链；本地 Mod 只展示详情 + 自定义依赖
     const wid = target?.workshop_id;
     if (!wid || !target?.is_workshop) {
       return;
@@ -1118,7 +1133,39 @@ export function MyModsPage() {
         setDepLoading(false);
       }
     })();
-  }, [mods]);
+  }, [mods, fetchModDependencies]);
+
+  /** 添加一条自定义依赖 */
+  const handleAddCustomDep = async () => {
+    const name = customDepDraft.trim();
+    if (!name || customDepSaving || !detailModName) return;
+    setCustomDepSaving(true);
+    try {
+      const next = [...customDeps, name];
+      const saved = await setModDependencies(detailModName, next);
+      if (saved.length) {
+        setCustomDeps(saved);
+        setCustomDepDraft('');
+      }
+    } finally {
+      setCustomDepSaving(false);
+    }
+  };
+
+  /** 删除一条自定义依赖 */
+  const handleRemoveCustomDep = async (name: string) => {
+    if (!detailModName || customDepSaving) return;
+    setCustomDepSaving(true);
+    try {
+      const next = customDeps.filter((d) => d !== name);
+      const saved = await setModDependencies(detailModName, next);
+      if (saved.length || next.length === 0) {
+        setCustomDeps(saved);
+      }
+    } finally {
+      setCustomDepSaving(false);
+    }
+  };
 
   // 右侧详细抽屉：Esc 关闭
   useEffect(() => {
@@ -3292,6 +3339,12 @@ export function MyModsPage() {
                         <dd className="detail-drawer__mono">{m.workshop_id}</dd>
                       </div>
                     )}
+                    {m?.path && (
+                      <div className="detail-drawer__kv-row">
+                        <dt>本地路径</dt>
+                        <dd className="detail-drawer__path" title={m.path}>{m.path}</dd>
+                      </div>
+                    )}
                     {m?.tags && m.tags.length > 0 && (
                       <div className="detail-drawer__kv-row">
                         <dt>标签</dt>
@@ -3303,16 +3356,24 @@ export function MyModsPage() {
                   </dl>
                 </section>
 
-                {/* ── 前置依赖（工坊 Mod）── */}
-                {isWs ? (
+                {/* ── Mod 简介 ── */}
+                {m?.description && (
                   <section className="detail-drawer__section">
-                    <h4>前置依赖</h4>
+                    <h4>Mod 简介</h4>
+                    <p className="detail-drawer__desc">{m.description}</p>
+                  </section>
+                )}
+
+                {/* ── 工坊前置依赖（仅工坊 Mod）── */}
+                {isWs && (
+                  <section className="detail-drawer__section">
+                    <h4>工坊前置依赖</h4>
                     {depLoading ? (
                       <div className="detail-drawer__hint">正在查询工坊依赖…</div>
                     ) : depError ? (
                       <div className="detail-drawer__hint detail-drawer__hint--error">{depError}</div>
                     ) : depList.length === 0 ? (
-                      <div className="detail-drawer__hint">这个 Mod 没有声明前置依赖。</div>
+                      <div className="detail-drawer__hint">这个 Mod 没有声明工坊前置依赖。</div>
                     ) : (
                       <div className="detail-drawer__deps">
                         {depList.map((d) => (
@@ -3337,12 +3398,58 @@ export function MyModsPage() {
                       </div>
                     )}
                   </section>
-                ) : (
-                  <section className="detail-drawer__section">
-                    <h4>前置依赖</h4>
-                    <div className="detail-drawer__hint">本地 Mod 没有可查的工坊依赖链。</div>
-                  </section>
                 )}
+
+                {/* ── 自定义依赖（所有 Mod）── */}
+                <section className="detail-drawer__section">
+                  <h4>自定义依赖</h4>
+                  <div className="detail-drawer__hint">
+                    手动声明这个 Mod 还依赖哪些 Mod（本地 Mod 没有工坊依赖可查时尤其有用）。
+                  </div>
+                  {customDeps.length > 0 && (
+                    <div className="detail-drawer__deps">
+                      {customDeps.map((d) => (
+                        <div key={d} className="detail-drawer__dep">
+                          <div className="detail-drawer__dep-main">
+                            <span className="detail-drawer__dep-title" title={d}>{d}</span>
+                          </div>
+                          <button
+                            className="detail-drawer__dep-remove"
+                            onClick={() => void handleRemoveCustomDep(d)}
+                            disabled={customDepSaving}
+                            aria-label={`删除依赖 ${d}`}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="detail-drawer__dep-add">
+                    <input
+                      className="detail-drawer__dep-input"
+                      type="text"
+                      placeholder="输入依赖的 Mod 名，回车添加"
+                      value={customDepDraft}
+                      onChange={(e) => setCustomDepDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleAddCustomDep();
+                        }
+                      }}
+                      spellCheck={false}
+                    />
+                    <button
+                      className="detail-drawer__dep-addbtn"
+                      onClick={() => void handleAddCustomDep()}
+                      disabled={customDepSaving || !customDepDraft.trim()}
+                      aria-label="添加依赖"
+                    >
+                      {customDepSaving ? '…' : '+'}
+                    </button>
+                  </div>
+                </section>
               </div>
             </div>
           </div>

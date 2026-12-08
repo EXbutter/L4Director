@@ -16,9 +16,11 @@ import app_state
 from services.data_store import (
     add_custom_tag,
     get_custom_tags,
+    get_mod_dependencies,
     get_mod_display_name,
     get_prefs_dirty,
     remove_custom_tag,
+    set_mod_dependencies,
     set_mod_display_name,
     set_pending_game_reapply,
 )
@@ -552,6 +554,29 @@ def set_mod_tags_api(mod_name: str, data: dict):
     # 标签影响了分类筛选，让前端的分类统计也跟着刷新
     mod['_scan_invalidated'] = True
     return {"status": "ok", "tags": result.tags, "manual": result.tags_manual, "mod": mod}
+
+
+@router.get("/api/mods/{mod_name}/dependencies")
+def get_mod_dependencies_api(mod_name: str):
+    """读某个 Mod 的自定义依赖（用户手动声明的，仅作提示，不强校验）。"""
+    from urllib.parse import unquote
+    mod_name = unquote(mod_name)
+    return {"dependencies": get_mod_dependencies(mod_name)}
+
+
+@router.post("/api/mods/{mod_name}/dependencies")
+def set_mod_dependencies_api(mod_name: str, data: dict):
+    """设置某个 Mod 的自定义依赖（整体替换）。
+
+    body: ``{"dependencies": ["依赖A.vpk", "依赖B"]}``；空数组清空。
+    """
+    from urllib.parse import unquote
+    mod_name = unquote(mod_name)
+    raw = data.get("dependencies", None)
+    if not isinstance(raw, list):
+        raise HTTPException(status_code=400, detail="dependencies 必须是数组")
+    result = set_mod_dependencies(mod_name, [str(x) for x in raw])
+    return {"status": "ok", "dependencies": result}
 
 
 # ===== 自定义标签 API =====

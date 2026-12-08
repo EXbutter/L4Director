@@ -38,6 +38,10 @@ class ModMeta:
     # 用户手动设置的分类标签（None = 没设置过，跟随内容自动检测）。
     # 一旦设置过就以它为准：既能删掉自动检测出来的标签，也能一次加多个。
     tags_override: Optional[list[str]] = None
+    # 用户手动声明的「自定义依赖」：本地 Mod 没有工坊 children 可查，
+    # 但用户可能知道它依赖别的 Mod（如需要某个角色包 / 脚本包才能生效）。
+    # 存的是依赖的 Mod 名（display_name / vpk 名均可，仅作提示，不做强校验）。
+    dependencies: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -362,6 +366,21 @@ def get_mod_category(mod_name: str) -> Optional[str]:
     """Get category override for a mod."""
     meta = get_mod_meta(mod_name)
     return meta.category
+
+
+def get_mod_dependencies(mod_name: str) -> list[str]:
+    """读某个 Mod 的自定义依赖（用户手动声明的，仅作提示）。"""
+    meta = get_mod_meta(mod_name)
+    return list(meta.dependencies or [])
+
+
+def set_mod_dependencies(mod_name: str, dependencies: list[str]) -> list[str]:
+    """设置某个 Mod 的自定义依赖（整体替换）。"""
+    meta = get_mod_meta(mod_name)
+    cleaned = [str(d).strip() for d in dependencies if str(d).strip()]
+    meta.dependencies = list(dict.fromkeys(cleaned))  # 去重、保序
+    set_mod_meta(mod_name, meta)
+    return list(meta.dependencies)
 
 
 def set_mod_category(mod_name: str, category: Optional[str]):
