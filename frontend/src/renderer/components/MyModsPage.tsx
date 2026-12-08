@@ -680,6 +680,12 @@ export function MyModsPage() {
     setRenameValue('');
   });
   const dupModalRef = useModalA11y(!!dupDialogPath, () => setDupDialogPath(null));
+  // 前置依赖弹窗状态：depModName = 正在查看依赖的 Mod（工坊 Mod）
+  const [depModName, setDepModName] = useState<string | null>(null);
+  const [depLoading, setDepLoading] = useState(false);
+  const [depError, setDepError] = useState('');
+  const [depList, setDepList] = useState<{ id: string; title: string; downloaded: boolean; enabled: boolean }[]>([]);
+  const depModalRef = useModalA11y(!!depModName, () => setDepModName(null));
   const [hintSnapshot, setHintSnapshot] = useState<ConflictDetail[]>([]);
   // 列表接口为了瘦身只带「计数 + 前几条文件」且不随列表下发 conflict_hints；
   // 打开冲突详情弹窗时用这个序号配合按需端点拉全量，避免旧请求覆盖新弹窗。
@@ -1055,6 +1061,44 @@ export function MyModsPage() {
     if (contextMenu) {
       addModToPack(contextMenu.modName, packId);
       setContextMenu(null);
+    }
+  };
+
+  /** 打开「前置依赖」弹窗：查工坊依赖，并对照本地 mods 标出下载/启用状态 */
+  const handleShowDeps = async (modName: string) => {
+    const target = mods.find((m) => m.name === modName);
+    const wid = target?.workshop_id;
+    if (!wid) {
+      showToast('这个 Mod 不是创意工坊条目，没有可查的前置依赖', 'info');
+      return;
+    }
+    setDepModName(modName);
+    setDepLoading(true);
+    setDepError('');
+    setDepList([]);
+    try {
+      const res = await fetch(`${getApiBase()}/api/workshop/item/${encodeURIComponent(wid)}`);
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) {
+        setDepError(data?.detail || `请求失败（HTTP ${res.status}）`);
+        return;
+      }
+      const deps: { id: string; title: string; downloaded: boolean }[] = Array.isArray(data.dependencies) ? data.dependencies : [];
+      // 对照本地 mods：依赖是否已下载（有对应 workshop_id 的 mod）+ 是否启用
+      const enriched = deps.map((d) => {
+        const local = mods.find((m) => m.workshop_id === d.id);
+        return {
+          id: d.id,
+          title: d.title || d.id,
+          downloaded: Boolean(local) || Boolean(d.downloaded),
+          enabled: Boolean(local && local.enabled),
+        };
+      });
+      setDepList(enriched);
+    } catch (e) {
+      setDepError(`连不上本地服务：${(e as Error).message}`);
+    } finally {
+      setDepLoading(false);
     }
   };
 
@@ -2820,6 +2864,22 @@ export function MyModsPage() {
               >
                 ✏️ 重命名
               </button>
+              {/* 前置依赖：只对工坊 Mod 显示（本地 Mod 没有可查的依赖链） */}
+              {(() => {
+                const mod = mods.find((m) => m.name === contextMenu.modName);
+                return !!mod && mod.is_workshop && !!mod.workshop_id;
+              })() && (
+                <button
+                  className="context-menu__item"
+                  onClick={() => {
+                    const modName = contextMenu.modName;
+                    setContextMenu(null);
+                    void handleShowDeps(modName);
+                  }}
+                >
+                  🔗 前置依赖
+                </button>
+              )}
               <button
                 className="context-menu__item context-menu__item--danger"
                 onClick={() => {
@@ -3141,6 +3201,57 @@ export function MyModsPage() {
               </button>
               <button className="modal-btn modal-btn-primary" onClick={handleRenameSubmit}>
                 确认
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 前置依赖 modal */}
+      {depModName && (
+        <div className="modal-overlay" onClick={() => setDepModName(null)}>
+          <div className="modal-content mod-deps-modal" ref={depModalRef} onClick={(e) => e.stopPropagation()}>
+            <h3>前置依赖</h3>
+            <p className="mod-deps-modal__sub">
+              {(() => {
+                const m = mods.find((x) => x.name === depModName);
+                return <>{getModTitle(m || { name: depModName })} 需要以下前置 Mod 才能正常工作。</>;
+              })()}
+            </p>
+
+            {depLoading ? (
+              <div className="mod-deps-modal__loading">正在查询工坊依赖…</div>
+            ) : depError ? (
+              <div className="mod-deps-modal__error">{depError}</div>
+            ) : depList.length === 0 ? (
+              <div className="mod-deps-modal__empty">这个 Mod 没有声明前置依赖。</div>
+            ) : (
+              <div className="mod-deps-modal__list">
+                {depList.map((d) => (
+                  <div key={d.id} className="mod-deps-modal__row">
+                    <div className="mod-deps-modal__row-main">
+                      <span className="mod-deps-modal__title" title={d.title}>{d.title}</span>
+                      <span className="mod-deps-modal__id">#{d.id}</span>
+                    </div>
+                    <div className="mod-deps-modal__row-state">
+                      {d.downloaded ? (
+                        d.enabled ? (
+                          <span className="mod-deps-modal__badge mod-deps-modal__badge--ok">已启用</span>
+                        ) : (
+                          <span className="mod-deps-modal__badge mod-deps-modal__badge--warn">未启用</span>
+                        )
+                      ) : (
+                        <span className="mod-deps-modal__badge mod-deps-modal__badge--missing">未下载</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="modal-actions">
+              <button className="modal-btn modal-btn-cancel" onClick={() => setDepModName(null)}>
+                关闭
               </button>
             </div>
           </div>
