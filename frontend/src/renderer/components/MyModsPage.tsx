@@ -680,12 +680,14 @@ export function MyModsPage() {
     setRenameValue('');
   });
   const dupModalRef = useModalA11y(!!dupDialogPath, () => setDupDialogPath(null));
-  // 前置依赖弹窗状态：depModName = 正在查看依赖的 Mod（工坊 Mod）
-  const [depModName, setDepModName] = useState<string | null>(null);
+  // 右侧详细抽屉状态：detailModName = 正在查看详情的 Mod；detailClosing = 退场动画
+  const [detailModName, setDetailModName] = useState<string | null>(null);
+  const [detailClosing, setDetailClosing] = useState(false);
   const [depLoading, setDepLoading] = useState(false);
   const [depError, setDepError] = useState('');
   const [depList, setDepList] = useState<{ id: string; title: string; downloaded: boolean; enabled: boolean }[]>([]);
-  const depModalRef = useModalA11y(!!depModName, () => setDepModName(null));
+  const detailExitTimer = useRef<number | null>(null);
+  const detailDrawerRef = useRef<HTMLDivElement | null>(null);
   const [hintSnapshot, setHintSnapshot] = useState<ConflictDetail[]>([]);
   // 列表接口为了瘦身只带「计数 + 前几条文件」且不随列表下发 conflict_hints；
   // 打开冲突详情弹窗时用这个序号配合按需端点拉全量，避免旧请求覆盖新弹窗。
@@ -1064,43 +1066,69 @@ export function MyModsPage() {
     }
   };
 
-  /** 打开「前置依赖」弹窗：查工坊依赖，并对照本地 mods 标出下载/启用状态 */
-  const handleShowDeps = async (modName: string) => {
-    const target = mods.find((m) => m.name === modName);
-    const wid = target?.workshop_id;
-    if (!wid) {
-      showToast('这个 Mod 不是创意工坊条目，没有可查的前置依赖', 'info');
-      return;
-    }
-    setDepModName(modName);
-    setDepLoading(true);
+  /** 关闭右侧详细抽屉：先播退场动画，再卸载 DOM */
+  const closeDetailDrawer = useCallback(() => {
+    if (detailClosing) return;
+    setDetailClosing(true);
+    if (detailExitTimer.current) window.clearTimeout(detailExitTimer.current);
+    detailExitTimer.current = window.setTimeout(() => {
+      setDetailModName(null);
+      setDetailClosing(false);
+      setDepList([]);
+      setDepError('');
+    }, 260);
+  }, [detailClosing]);
+
+  /** 打开右侧详细抽屉：展示 mod 基本信息，并查工坊前置依赖（若有） */
+  const openDetailDrawer = useCallback((modName: string) => {
+    setDetailModName(modName);
+    setDetailClosing(false);
+    setDepLoading(false);
     setDepError('');
     setDepList([]);
-    try {
-      const res = await fetch(`${getApiBase()}/api/workshop/item/${encodeURIComponent(wid)}`);
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data) {
-        setDepError(data?.detail || `请求失败（HTTP ${res.status}）`);
-        return;
-      }
-      const deps: { id: string; title: string; downloaded: boolean }[] = Array.isArray(data.dependencies) ? data.dependencies : [];
-      // 对照本地 mods：依赖是否已下载（有对应 workshop_id 的 mod）+ 是否启用
-      const enriched = deps.map((d) => {
-        const local = mods.find((m) => m.workshop_id === d.id);
-        return {
-          id: d.id,
-          title: d.title || d.id,
-          downloaded: Boolean(local) || Boolean(d.downloaded),
-          enabled: Boolean(local && local.enabled),
-        };
-      });
-      setDepList(enriched);
-    } catch (e) {
-      setDepError(`连不上本地服务：${(e as Error).message}`);
-    } finally {
-      setDepLoading(false);
+    // 工坊 Mod 才有可查的前置依赖链；本地 Mod 只展示详情
+    const target = mods.find((m) => m.name === modName);
+    const wid = target?.workshop_id;
+    if (!wid || !target?.is_workshop) {
+      return;
     }
-  };
+    setDepLoading(true);
+    (async () => {
+      try {
+        const res = await fetch(`${getApiBase()}/api/workshop/item/${encodeURIComponent(wid)}`);
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data) {
+          setDepError(data?.detail || `请求失败（HTTP ${res.status}）`);
+          return;
+        }
+        const deps: { id: string; title: string; downloaded: boolean }[] = Array.isArray(data.dependencies) ? data.dependencies : [];
+        const enriched = deps.map((d) => {
+          const local = mods.find((m) => m.workshop_id === d.id);
+          return {
+            id: d.id,
+            title: d.title || d.id,
+            downloaded: Boolean(local) || Boolean(d.downloaded),
+            enabled: Boolean(local && local.enabled),
+          };
+        });
+        setDepList(enriched);
+      } catch (e) {
+        setDepError(`连不上本地服务：${(e as Error).message}`);
+      } finally {
+        setDepLoading(false);
+      }
+    })();
+  }, [mods]);
+
+  // 右侧详细抽屉：Esc 关闭
+  useEffect(() => {
+    if (!detailModName) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeDetailDrawer();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [detailModName, closeDetailDrawer]);
 
   const [submenuOnLeft, setSubmenuOnLeft] = useState(false);
   const [categoryOffset, setCategoryOffset] = useState(0);
@@ -2864,22 +2892,17 @@ export function MyModsPage() {
               >
                 ✏️ 重命名
               </button>
-              {/* 前置依赖：只对工坊 Mod 显示（本地 Mod 没有可查的依赖链） */}
-              {(() => {
-                const mod = mods.find((m) => m.name === contextMenu.modName);
-                return !!mod && mod.is_workshop && !!mod.workshop_id;
-              })() && (
-                <button
-                  className="context-menu__item"
-                  onClick={() => {
-                    const modName = contextMenu.modName;
-                    setContextMenu(null);
-                    void handleShowDeps(modName);
-                  }}
-                >
-                  🔗 前置依赖
-                </button>
-              )}
+              {/* 详细：所有 Mod 都能看（右侧抽屉展示详情 + 工坊 Mod 的前置依赖） */}
+              <button
+                className="context-menu__item"
+                onClick={() => {
+                  const modName = contextMenu.modName;
+                  setContextMenu(null);
+                  openDetailDrawer(modName);
+                }}
+              >
+                ℹ️ 详细
+              </button>
               <button
                 className="context-menu__item context-menu__item--danger"
                 onClick={() => {
@@ -3207,56 +3230,124 @@ export function MyModsPage() {
         </div>
       )}
 
-      {/* 前置依赖 modal */}
-      {depModName && (
-        <div className="modal-overlay" onClick={() => setDepModName(null)}>
-          <div className="modal-content mod-deps-modal" ref={depModalRef} onClick={(e) => e.stopPropagation()}>
-            <h3>前置依赖</h3>
-            <p className="mod-deps-modal__sub">
-              {(() => {
-                const m = mods.find((x) => x.name === depModName);
-                return <>{getModTitle(m || { name: depModName })} 需要以下前置 Mod 才能正常工作。</>;
-              })()}
-            </p>
-
-            {depLoading ? (
-              <div className="mod-deps-modal__loading">正在查询工坊依赖…</div>
-            ) : depError ? (
-              <div className="mod-deps-modal__error">{depError}</div>
-            ) : depList.length === 0 ? (
-              <div className="mod-deps-modal__empty">这个 Mod 没有声明前置依赖。</div>
-            ) : (
-              <div className="mod-deps-modal__list">
-                {depList.map((d) => (
-                  <div key={d.id} className="mod-deps-modal__row">
-                    <div className="mod-deps-modal__row-main">
-                      <span className="mod-deps-modal__title" title={d.title}>{d.title}</span>
-                      <span className="mod-deps-modal__id">#{d.id}</span>
-                    </div>
-                    <div className="mod-deps-modal__row-state">
-                      {d.downloaded ? (
-                        d.enabled ? (
-                          <span className="mod-deps-modal__badge mod-deps-modal__badge--ok">已启用</span>
-                        ) : (
-                          <span className="mod-deps-modal__badge mod-deps-modal__badge--warn">未启用</span>
-                        )
-                      ) : (
-                        <span className="mod-deps-modal__badge mod-deps-modal__badge--missing">未下载</span>
-                      )}
-                    </div>
-                  </div>
-                ))}
+      {/* 右侧详细抽屉 */}
+      {detailModName && (() => {
+        const m = mods.find((x) => x.name === detailModName);
+        const title = m ? getModTitle(m, getModDisplayName(m.name) || undefined) : detailModName;
+        const isWs = Boolean(m?.is_workshop && m.workshop_id);
+        return (
+          <div
+            className={`detail-drawer-mask${detailClosing ? ' detail-drawer-mask--closing' : ''}`}
+            onClick={closeDetailDrawer}
+          >
+            <div className="detail-drawer" ref={detailDrawerRef} onClick={(e) => e.stopPropagation()}>
+              <div className="detail-drawer__head">
+                <div className="detail-drawer__title">
+                  <h3 title={title}>{title}</h3>
+                  <p>{m?.is_workshop ? '创意工坊 Mod' : '本地 Mod'}</p>
+                </div>
+                <button className="detail-drawer__close" onClick={closeDetailDrawer} aria-label="关闭">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16">
+                    <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
+                  </svg>
+                </button>
               </div>
-            )}
 
-            <div className="modal-actions">
-              <button className="modal-btn modal-btn-cancel" onClick={() => setDepModName(null)}>
-                关闭
-              </button>
+              <div className="detail-drawer__body">
+                {/* ── 基本信息 ── */}
+                <section className="detail-drawer__section">
+                  <h4>基本信息</h4>
+                  <dl className="detail-drawer__kv">
+                    <div className="detail-drawer__kv-row">
+                      <dt>文件名</dt>
+                      <dd title={m?.name || ''}>{m?.name || detailModName}</dd>
+                    </div>
+                    {m?.author && (
+                      <div className="detail-drawer__kv-row">
+                        <dt>作者</dt>
+                        <dd title={m.author}>{m.author}</dd>
+                      </div>
+                    )}
+                    {m?.version && (
+                      <div className="detail-drawer__kv-row">
+                        <dt>版本</dt>
+                        <dd>{m.version}</dd>
+                      </div>
+                    )}
+                    <div className="detail-drawer__kv-row">
+                      <dt>大小</dt>
+                      <dd>{formatSize(m?.size_bytes || 0)}</dd>
+                    </div>
+                    <div className="detail-drawer__kv-row">
+                      <dt>状态</dt>
+                      <dd>
+                        {m?.enabled
+                          ? <span className="detail-drawer__badge detail-drawer__badge--ok">已启用</span>
+                          : <span className="detail-drawer__badge detail-drawer__badge--muted">已禁用</span>}
+                      </dd>
+                    </div>
+                    {m?.workshop_id && (
+                      <div className="detail-drawer__kv-row">
+                        <dt>工坊 ID</dt>
+                        <dd className="detail-drawer__mono">{m.workshop_id}</dd>
+                      </div>
+                    )}
+                    {m?.tags && m.tags.length > 0 && (
+                      <div className="detail-drawer__kv-row">
+                        <dt>标签</dt>
+                        <dd className="detail-drawer__tags">
+                          {m.tags.map((t) => <span key={t} className="detail-drawer__tag">{t}</span>)}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+                </section>
+
+                {/* ── 前置依赖（工坊 Mod）── */}
+                {isWs ? (
+                  <section className="detail-drawer__section">
+                    <h4>前置依赖</h4>
+                    {depLoading ? (
+                      <div className="detail-drawer__hint">正在查询工坊依赖…</div>
+                    ) : depError ? (
+                      <div className="detail-drawer__hint detail-drawer__hint--error">{depError}</div>
+                    ) : depList.length === 0 ? (
+                      <div className="detail-drawer__hint">这个 Mod 没有声明前置依赖。</div>
+                    ) : (
+                      <div className="detail-drawer__deps">
+                        {depList.map((d) => (
+                          <div key={d.id} className="detail-drawer__dep">
+                            <div className="detail-drawer__dep-main">
+                              <span className="detail-drawer__dep-title" title={d.title}>{d.title}</span>
+                              <span className="detail-drawer__dep-id">#{d.id}</span>
+                            </div>
+                            <div className="detail-drawer__dep-state">
+                              {d.downloaded ? (
+                                d.enabled ? (
+                                  <span className="detail-drawer__badge detail-drawer__badge--ok">已启用</span>
+                                ) : (
+                                  <span className="detail-drawer__badge detail-drawer__badge--warn">未启用</span>
+                                )
+                              ) : (
+                                <span className="detail-drawer__badge detail-drawer__badge--missing">未下载</span>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                ) : (
+                  <section className="detail-drawer__section">
+                    <h4>前置依赖</h4>
+                    <div className="detail-drawer__hint">本地 Mod 没有可查的工坊依赖链。</div>
+                  </section>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Conflict hover tooltip: shows conflict mod names beside the icon */}
       {conflictTooltip && createPortal(
