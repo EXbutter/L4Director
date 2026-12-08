@@ -775,10 +775,9 @@
   &__dep-option {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 8px;
     width: 100%;
-    padding: 6px 8px;
+    padding: 5px 8px;
     border: none;
     border-radius: 6px;
     background: transparent;
@@ -789,6 +788,22 @@
     &:hover,
     &.is-active {
       background: color-mix(in srgb, var(--accent) 12%, transparent);
+    }
+  }
+
+  &__dep-option-thumb {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border-radius: 6px;
+    object-fit: cover;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+
+    &--placeholder {
+      display: block;
+      background: color-mix(in srgb, var(--text-muted) 12%, transparent);
+      border: 1px dashed var(--border-color);
     }
   }
 

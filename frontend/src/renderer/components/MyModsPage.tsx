@@ -3510,6 +3510,7 @@ export function MyModsPage() {
                         ) : (
                           depCandidates.map((m, i) => {
                             const display = getModTitle(m);
+                            const thumb = resolveUrl(m.thumbnail_url);
                             return (
                               <button
                                 key={m.path || m.name}
@@ -3518,6 +3519,19 @@ export function MyModsPage() {
                                 onMouseEnter={() => setDepHoverIndex(i)}
                                 onClick={() => void handleAddCustomDep(display)}
                               >
+                                {thumb ? (
+                                  <img
+                                    src={thumb}
+                                    alt=""
+                                    className="detail-drawer__dep-option-thumb"
+                                    loading="lazy"
+                                    onError={(e) => {
+                                      (e.currentTarget as HTMLImageElement).style.visibility = 'hidden';
+                                    }}
+                                  />
+                                ) : (
+                                  <span className="detail-drawer__dep-option-thumb detail-drawer__dep-option-thumb--placeholder" />
+                                )}
                                 <span className="detail-drawer__dep-option-title" title={display}>{display}</span>
                                 <span className="detail-drawer__dep-option-name">{m.name}</span>
                               </button>
