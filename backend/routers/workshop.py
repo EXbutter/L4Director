@@ -7,7 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 
 import app_state
-from app_state import _steam_auth_state, download_manager, subs, wb, wsu
+from app_state import download_manager, subs, wb, wsu
 from services.mod_scanner import invalidate_scan_cache
 from services.steam_paths import read_steam_users
 
@@ -136,12 +136,9 @@ def workshop_item(wid: str):
 def _current_steam_id() -> Optional[str]:
     """当前 Steam 账号的 64 位 ID。
 
-    优先用界面里「登录」过的那个；没有就回退到本机 loginusers.vdf 里 MostRecent 的账号。
-    注意这两个都只是**认人**（不是授权），够用来读自己的订阅，改订阅则做不到。
+    只读本机 loginusers.vdf 里 MostRecent 的账号用于「认人」——够用来读自己的订阅，
+    改订阅则做不到。注意这不是授权。
     """
-    user = _steam_auth_state.get("user")
-    if isinstance(user, dict) and user.get("steamId"):
-        return str(user["steamId"])
     users = read_steam_users()
     recent = [u for u in users if u.get("mostRecent")] or users
     return str(recent[0]["steamId"]) if recent else None

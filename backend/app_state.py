@@ -4,8 +4,8 @@
 （它持有上次扫描结果、冲突指纹与磁盘缓存句柄），各 router 与 lifespan 不能各自
 再 new 一个 —— 否则每进一个页面就少一次缓存命中，扫描耗时直接退化到冷启动水平。
 
-同理，跨域可读的内存状态放这里：Steam 登录态（auth 写入、workshop 读取）、
-应用版本号（唯一一份，见下方注释）、后端目录（导出日志时定位日志文件）。
+同理，跨域可读的内存状态放这里：应用版本号（唯一一份，见下方注释）、
+后端目录（导出日志时定位日志文件）。
 
 约定：本模块**只放状态与极轻量的取用函数**，不放业务逻辑，避免它变成新的 god module。
 """
@@ -25,12 +25,6 @@ APP_VERSION = os.environ.get("L4DIRECTOR_APP_VERSION", _DEFAULT_APP_VERSION)
 
 # 全局唯一的扫描器实例
 scanner = ModScanner()
-
-# Steam 登录态：auth 域写入，workshop 域读取（用于判断「当前 SteamID」）
-_steam_auth_state: dict = {
-    "authenticated": False,
-    "user": None,
-}
 
 
 # ── 延迟导入的服务访问器 ──────────────────────────────────────────────

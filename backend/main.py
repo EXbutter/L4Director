@@ -80,7 +80,6 @@ def create_app() -> FastAPI:
     生产由 ``app = create_app()`` 装配一份。
     """
     from routers import (
-        auth as auth_router,
         download as download_router,
         game as game_router,
         media as media_router,
@@ -108,7 +107,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     for _mod in (
-        auth_router, download_router, game_router, media_router, mods_router,
+        download_router, game_router, media_router, mods_router,
         packs_router, server_router, settings_router, system_router, workshop_router,
         diagnose_router, tools_router,
     ):

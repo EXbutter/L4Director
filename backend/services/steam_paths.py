@@ -1,6 +1,7 @@
 """Steam 安装路径与本地账号读取。
 
-从 main.py 抽出来：auth 域（登录/头像）与 game 域（通过 Steam 协议启动游戏）
+从 main.py 抽出来：game 域（通过 Steam 协议启动游戏）与工坊（读本机账号「认人」，
+用于同步订阅）共用。这里只读内存/文件，不写 Steam，也不代表任何授权。
 都要用，放 router 里会变成「router 互相 import」。
 """
 import os
