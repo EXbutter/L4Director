@@ -1007,9 +1007,13 @@ export function PacksPage() {
                             onToggle={() => handleToggleMod(mod.name)}
                           />
                         ) : (
-                          <span className={`mod-card__status ${hasConflicts ? 'mod-card__status--conflict' : (mod.enabled ? 'mod-card__status--enabled' : 'mod-card__status--disabled')}`}>
-                            {hasConflicts ? '冲突' : (mod.enabled ? '已启用' : '已禁用')}
-                          </span>
+                          // 与「我的 Mod」网格保持一致：状态收进一颗 8px 圆点灯，
+                          // 不再用「冲突 / 已启用 / 已禁用」文字胶囊（那块文字会把标题行挤窄，
+                          // 也让整合包卡片和我的 Mod 卡片看起来不是同一套卡）。
+                          <span
+                            className={`mod-card__dot ${hasConflicts ? 'mod-card__dot--conflict' : (mod.enabled ? 'mod-card__dot--enabled' : 'mod-card__dot--disabled')}`}
+                            title={hasConflicts ? '有冲突（已启用）' : (mod.enabled ? '已启用' : '已禁用')}
+                          />
                         )}
                       </div>
                       {isTargetDisabled && (
