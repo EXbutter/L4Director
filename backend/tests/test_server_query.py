@@ -88,29 +88,90 @@ def test_read_history_去重丢弃本地地址(monkeypatch):
     assert "0.0.0.1:27015" not in addrs
 
 
-def test_current_server_从_netstat_解析(monkeypatch):
-    # tasklist 输出 left4dead2.exe PID 1234
-    def fake_run(cmd, **kw):
-        if "tasklist" in cmd[0]:
-            return type("R", (), {
-                "stdout": b'"left4dead2.exe","1234","Console","1","1,000 K"\r\n',
-            })()
-        # netstat
-        return type("R", (), {
-            "stdout": (
-                b"  UDP    0.0.0.0:27005          *:*                                    1234\r\n"
-                b"  UDP    192.168.1.2:27005      43.249.194.250:27036                   1234\r\n"
-            ),
-        })()
+def test_query_servers_批量查询(monkeypatch):
+    def fake_query(host, port, timeout=None):
+        return {"ok": True, "host": host, "port": port, "name": f"srv-{host}"}
 
-    monkeypatch.setattr(server_query.subprocess, "run", fake_run)
-    assert server_query.current_server() == "43.249.194.250:27036"
+    monkeypatch.setattr(server_query, "query_server", fake_query)
+    r = server_query.query_servers(["1.1.1.1:27015", "2.2.2.2:27015"])
+    assert set(r) == {"1.1.1.1:27015", "2.2.2.2:27015"}
+    assert r["1.1.1.1:27015"]["name"] == "srv-1.1.1.1"
 
 
-def test_current_server_无游戏(monkeypatch):
-    def fake_run(cmd, **kw):
-        if "tasklist" in cmd[0]:
-            return type("R", (), {"stdout": b"", })()
+def test_query_servers_跳过非法地址(monkeypatch):
+    seen = []
 
-    monkeypatch.setattr(server_query.subprocess, "run", fake_run)
-    assert server_query.current_server() is None
+    def fake_query(host, port, timeout=None):
+        seen.append(host)
+        return {"ok": True, "host": host, "port": port}
+
+    monkeypatch.setattr(server_query, "query_server", fake_query)
+    r = server_query.query_servers(["", "1.1.1.1:27015", "no-port", "9.9.9.9:99999"])
+    assert list(r) == ["1.1.1.1:27015"]
+    assert seen == ["1.1.1.1"]
+
+
+def test_read_history_过滤清空点之前(monkeypatch, tmp_path):
+    """清空时间点之前的历史被过滤，之后的保留。"""
+    p = tmp_path / "serverbrowser_hist.vdf"
+    p.write_text(
+        '"Filters"\n{\n\t"history"\n\t{\n'
+        '\t\t"1" { "name" "1.1.1.1:27015" "address" "1.1.1.1:27015" "LastPlayed" "100" }\n'
+        '\t\t"2" { "name" "2.2.2.2:27015" "address" "2.2.2.2:27015" "LastPlayed" "300" }\n'
+        '\t}\n}\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(server_query, "_history_paths", lambda: [p])
+    monkeypatch.setattr(server_query, "get_cleared_at", lambda: 200)
+    h = server_query.read_history()
+    addrs = [x["address"] for x in h]
+    # 只有 300 > 200 的保留
+    assert addrs == ["2.2.2.2:27015"]
+
+
+def test_read_history_无清空点返回全部(monkeypatch, tmp_path):
+    p = tmp_path / "serverbrowser_hist.vdf"
+    p.write_text(
+        '"Filters"\n{\n\t"history"\n\t{\n'
+        '\t\t"1" { "name" "1.1.1.1:27015" "address" "1.1.1.1:27015" "LastPlayed" "100" }\n'
+        '\t}\n}\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(server_query, "_history_paths", lambda: [p])
+    monkeypatch.setattr(server_query, "get_cleared_at", lambda: 0)
+    assert [x["address"] for x in server_query.read_history()] == ["1.1.1.1:27015"]
+
+
+def test_clear_history_只记录时间点不写_steam(monkeypatch, tmp_path):
+    """清空历史只改软件自己的状态文件，Steam vdf 原样不动。"""
+    p = tmp_path / "serverbrowser_hist.vdf"
+    original = '"Filters"\n{\n\t"history"\n\t{\n\t\t"1" { "name" "1.1.1.1:27015" "address" "1.1.1.1:27015" "LastPlayed" "100" }\n\t}\n}\n'
+    p.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(server_query, "_history_paths", lambda: [p])
+
+    marked = {"v": 0}
+
+    def fake_get():
+        return marked["v"]
+
+    def fake_mark(ts):
+        marked["v"] = ts
+
+    monkeypatch.setattr(server_query, "get_cleared_at", fake_get)
+    monkeypatch.setattr(server_query, "mark_cleared", fake_mark)
+
+    assert server_query.clear_history() == 1
+    # Steam 文件没被写
+    assert p.read_text(encoding="utf-8") == original
+    # 清空点已记录
+    assert marked["v"] > 0
+
+
+def test_clear_history_无历史返回0(monkeypatch):
+    """没有可见历史时清空应返回 0（不是永远返回 1）。"""
+    monkeypatch.setattr(server_query, "_history_paths", lambda: [])
+    monkeypatch.setattr(server_query, "get_cleared_at", lambda: 0)
+    marked = {"v": 0}
+    monkeypatch.setattr(server_query, "mark_cleared", lambda ts: marked.__setitem__("v", ts))
+    assert server_query.clear_history() == 0
+    assert marked["v"] > 0

@@ -1,8 +1,8 @@
-"""服务器查询：A2S_INFO 取名字/地图/人数/延迟 + 读 Steam 历史 + 识别当前服务器。
+"""服务器查询：A2S_INFO 取名字/地图/人数/延迟 + 读 Steam 历史。
 
-三类能力，围绕「主页 · 服务器」面板：
+能力，围绕「主页 · 服务器」面板：
 
-1. **A2S_INFO 单服查询**（直接 UDP 问单个 IP:端口）：
+1. **A2S_INFO 单服 / 批量查询**（直接 UDP 问 IP:端口）：
    拿服务器名 / 当前地图 / 玩家数 / 延迟。这跟「列出大厅」是两码事——
    大厅走 hl2master 主服务器（国内被 DNS 污染），这里是直连目标 IP，
    实测能拿到「天域国度-炼狱RPG新手服#4」这类真实名字。
@@ -10,11 +10,9 @@
 2. **读 Steam 历史**：`<steam>/userdata/<uid>/7/remote/serverbrowser_hist.vdf`
    里记着用户连过的服务器（name=地址 + LastPlayed 时间戳），按最近玩排序去重。
 
-3. **识别当前服务器**：查 left4dead2.exe 进程的 UDP 连接（本地端口 27005、
-   远端非空的那条），就是游戏当前连着的服务器地址。
-
 安全与边界：
   - 每步短超时，查不到返回可读说明，绝不阻塞其它请求；
+  - 批量查询并发上限 4，失败单条降级不拖累整批；
   - A2S 查询在 FastAPI 线程池里跑（同步端点），不影响本地 Mod 封面。
 """
 from __future__ import annotations
@@ -22,35 +20,33 @@ from __future__ import annotations
 import re
 import socket
 import struct
-import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Optional
+from typing import Iterable, Optional
 
 from services.steam_paths import get_steam_install_path
-from services.workshop_downloader import steam_libraries
+from services.server_history import get_cleared_at, mark_cleared
 
 APP_ID = "550"
 INFO_TIMEOUT = 2.5          # 单个 A2S_INFO 查询超时
 PING_TIMEOUT = 2.5          # 延迟探测超时
+BATCH_TIMEOUT = 1.2         # 批量查询里单条超时（死服快速失败，不拖整批）
+BATCH_WORKERS = 4           # 批量查询并发上限
 
 # 历史文件相对 Steam userdata 的路径：<uid>/7/remote/serverbrowser_hist.vdf
 _HIST_REL = Path("7") / "remote" / "serverbrowser_hist.vdf"
 
-# 游戏进程名与「客户端连接源端口」：Source 引擎客户端连服务器时本地固定用 27005
-_GAME_PROCESS = "left4dead2.exe"
-_CLIENT_PORT = 27005
-
 
 # ── A2S_INFO ─────────────────────────────────────────────────────────────
-def query_server(host: str, port: int) -> dict:
+def query_server(host: str, port: int, timeout: float = INFO_TIMEOUT) -> dict:
     """直连查询单个服务器：名称 / 地图 / 玩家数 / 延迟。
 
     失败不抛异常，返回带 `ok=False` + `error` 的字典，便于调用方降级。
     """
     result: dict = {"ok": False, "host": host, "port": port, "error": ""}
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.settimeout(INFO_TIMEOUT)
+    s.settimeout(timeout)
     try:
         # 先发挑战，往返时间就是「延迟」的第一近似
         t0 = time.perf_counter()
@@ -132,6 +128,38 @@ def ping_server(host: str, port: int) -> Optional[int]:
         s.close()
 
 
+def query_servers(addresses: Iterable[str]) -> dict[str, dict]:
+    """批量 A2S_INFO 查询，返回 {address: info}。
+
+    失败单条降级（info.ok=False），不拖累整批；并发上限 BATCH_WORKERS。
+    """
+    targets: list[tuple[str, str, int]] = []
+    for raw in addresses:
+        addr = (raw or "").strip()
+        if not addr:
+            continue
+        host, sep, port_s = addr.rpartition(":")
+        if not sep or not port_s.isdigit():
+            continue
+        port = int(port_s)
+        if not host or not (1 <= port <= 65535):
+            continue
+        targets.append((addr, host, port))
+
+    result: dict[str, dict] = {}
+    if not targets:
+        return result
+
+    def _one(t: tuple[str, str, int]) -> tuple[str, dict]:
+        addr, host, port = t
+        return addr, query_server(host, port, timeout=BATCH_TIMEOUT)
+
+    with ThreadPoolExecutor(max_workers=BATCH_WORKERS) as pool:
+        for addr, info in pool.map(_one, targets):
+            result[addr] = info
+    return result
+
+
 # ── Steam 历史 ──────────────────────────────────────────────────────────
 def _history_paths() -> list[Path]:
     """所有 Steam 账号的 serverbrowser_hist.vdf 路径。"""
@@ -152,8 +180,12 @@ def _history_paths() -> list[Path]:
 def read_history() -> list[dict]:
     """读所有账号的服务器历史，按「最近玩」倒序去重。
 
+    只读 Steam 文件；并过滤掉 `last_played <= 软件记录的清空时间点` 的条目
+    （「清空历史」的语义：旧的清掉，之后新玩过的照常出现）。
+
     返回 [{address, last_played(秒时间戳)}]。
     """
+    cleared_at = get_cleared_at()
     entries: dict[str, int] = {}  # address -> last_played
     for p in _history_paths():
         try:
@@ -166,6 +198,9 @@ def read_history() -> list[dict]:
         ):
             addr = m.group(3)
             ts = int(m.group(4))
+            # 「清空」之前的条目不再出现
+            if cleared_at and ts <= cleared_at:
+                continue
             # 丢弃明显非法的占位地址（0.0.0.x、127.0.0.1 这种本地/占位）
             host = addr.rsplit(":", 1)[0]
             if host.startswith("0.") or host in ("127.0.0.1", "localhost"):
@@ -177,100 +212,12 @@ def read_history() -> list[dict]:
     return [{"address": addr, "last_played": ts} for addr, ts in ordered]
 
 
-# ── 识别当前正在玩的服务器 ────────────────────────────────────────────────
-def current_server() -> Optional[str]:
-    """识别游戏当前连着的服务器地址（IP:端口）。
+def clear_history() -> int:
+    """清空服务器历史：只记录「清空时间点」，**不写 Steam 文件**。
 
-    Source 引擎客户端连服务器时，本地源端口固定是 27005、且远端有具体地址。
-    用 netstat 查 left4dead2.exe 进程的 UDP 连接，取「本地端口 27005 且远端非空」。
+    返回被清掉的条数（清空前 read_history() 的可见数量）；0 表示本来就没有历史可清。
+    保留此函数名以兼容路由语义，实际不碰 serverbrowser_hist.vdf。
     """
-    try:
-        # 先找 left4dead2.exe 的 PID
-        completed = subprocess.run(
-            ["tasklist", "/FI", "IMAGENAME eq left4dead2.exe", "/FO", "CSV", "/NH"],
-            capture_output=True, timeout=6,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        out = (completed.stdout or b"").decode("utf-8", errors="replace")
-        if "left4dead2.exe" not in out.lower():
-            return None
-        # CSV 行："left4dead2.exe","1234","Console",...
-        pids = []
-        for line in out.splitlines():
-            cells = [c.strip().strip('"') for c in line.strip().split('","')]
-            if cells and cells[0].lower() == "left4dead2.exe" and len(cells) > 1 and cells[1].isdigit():
-                pids.append(cells[1])
-    except Exception:
-        return None
-
-    if not pids:
-        return None
-
-    try:
-        netstat = subprocess.run(
-            ["netstat", "-ano"],
-            capture_output=True, timeout=8,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        netout = (netstat.stdout or b"").decode("utf-8", errors="replace")
-    except Exception:
-        return None
-
-    pid_set = set(pids)
-    best = None
-    for line in netout.splitlines():
-        parts = line.split()
-        # UDP 行没有 State 列，只有 4 列：UDP / 本地 / 远端 / PID；
-        # TCP 行才有 State（5 列）。这里只关心 UDP。
-        if not parts or parts[0].upper() != "UDP":
-            continue
-        if len(parts) < 4:
-            continue
-        local = parts[1]
-        remote = parts[2]
-        pid = parts[3]
-        if pid not in pid_set:
-            continue
-        # 本地源端口 27005，远端有具体 IP:端口
-        if not local.endswith(f":{_CLIENT_PORT}"):
-            continue
-        if remote in ("*:*", "*") or remote.endswith(":*"):
-            continue
-        best = remote
-    return best or _current_server_alt()
-
-
-def _current_server_alt() -> Optional[str]:
-    """备选：用 PowerShell Get-NetUDPEndpoint（netstat 被禁时兜底）。"""
-    try:
-        ps = (
-            "Get-Process left4dead2 -ErrorAction SilentlyContinue | "
-            "Select-Object -ExpandProperty Id"
-        )
-        pid_out = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", ps],
-            capture_output=True, timeout=8,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        pids = [l.strip() for l in (pid_out.stdout or b"").decode("utf-8", errors="replace").splitlines() if l.strip().isdigit()]
-        if not pids:
-            return None
-        cmd = (
-            "Get-NetUDPEndpoint -OwningProcess " + ",".join(pids) +
-            " -ErrorAction SilentlyContinue | Select-Object LocalPort,RemoteAddress,RemotePort | ConvertTo-Csv -NoTypeInformation"
-        )
-        ep_out = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", cmd],
-            capture_output=True, timeout=10,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        lines = (ep_out.stdout or b"").decode("utf-8", errors="replace").splitlines()
-        for ln in lines[1:]:
-            cells = [c.strip().strip('"') for c in ln.split('","')]
-            if len(cells) >= 3:
-                lport, raddr, rport = cells[0], cells[1], cells[2]
-                if lport == str(_CLIENT_PORT) and raddr and raddr not in ("0.0.0.0", "::") and rport:
-                    return f"{raddr}:{rport}"
-    except Exception:
-        pass
-    return None
+    removed = len(read_history())
+    mark_cleared(int(time.time()))
+    return removed

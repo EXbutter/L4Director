@@ -1,11 +1,10 @@
-"""服务器域路由：收藏管理、一键加入、服务器信息查询、历史导入、当前服务器识别。
+"""服务器域路由：收藏管理、一键加入、服务器信息查询、历史导入。
 
 「主页 → 服务器」：
   - 收藏常玩的 L4D2 服务器（地址 + 备注名）；
   - 加入时用 Steam 深链 `steam://connect/<host:port>` 唤起游戏直连；
   - 收藏时 / 手动刷新时用 A2S_INFO 拿服务器名 / 地图 / 人数 / 延迟；
-  - 一键从 Steam 历史（serverbrowser_hist.vdf）导入玩过的服务器；
-  - 识别游戏当前连着的服务器地址。
+  - 一键从 Steam 历史（serverbrowser_hist.vdf）筛选导入玩过的服务器。
 """
 from fastapi import APIRouter, HTTPException
 
@@ -85,6 +84,18 @@ def add_server(payload: dict):
     return {"server": item}
 
 
+@router.delete("/api/servers/history")
+def clear_history():
+    """清空服务器浏览历史：只记录「清空时间点」，不写 Steam 文件。
+
+    之后 read_history() 会过滤掉该时间点之前的条目；Steam 里新玩过的照常出现。
+
+    注意：必须注册在 `DELETE /api/servers/{server_id}` 之前 —— 否则字面量
+    `history` 会被 `{server_id}` 路径参数抢先匹配，清空请求变成「删除收藏」404。
+    """
+    return {"ok": True, "cleared": server_query.clear_history()}
+
+
 @router.delete("/api/servers/{server_id}")
 def delete_server(server_id: str):
     """删除一条收藏。"""
@@ -154,7 +165,7 @@ def refresh_server(server_id: str):
 
 @router.get("/api/servers/history")
 def server_history():
-    """读 Steam 服务器浏览历史（按最近玩倒序、去重、丢弃本地/占位地址）。"""
+    """读服务器浏览历史（按最近玩倒序、去重、过滤已清空、丢弃本地/占位地址）。"""
     return {"servers": server_query.read_history()}
 
 
@@ -162,13 +173,27 @@ def server_history():
 def import_history(payload: dict):
     """把 Steam 历史里的服务器导入收藏（去重）。
 
-    payload: {limit?: int} 最多导入多少条（默认全部）。
-    返回导入了几条。A2S_INFO 查询是异步做的，不阻塞导入本身。
+    payload:
+      - {addresses?: [str]} 精确导入这些地址（从历史里筛出后勾选导入）；
+      - {limit?: int} 兼容旧语义：按最近玩导入前 N 条（默认全部）。
+    两者同时给时 addresses 优先。返回导入了几条。
     """
     p = payload or {}
-    limit = int(p.get("limit") or 0)
+    addresses = p.get("addresses")
+    limit_raw = p.get("limit")
+    if limit_raw in (None, ""):
+        limit = 0
+    else:
+        try:
+            limit = int(limit_raw)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="limit 必须是整数")
     history = server_query.read_history()
-    if limit > 0:
+
+    if isinstance(addresses, list):
+        wanted = {str(a).strip() for a in addresses if str(a).strip()}
+        history = [h for h in history if h["address"] in wanted]
+    elif limit > 0:
         history = history[:limit]
 
     imported = 0
@@ -187,15 +212,14 @@ def import_history(payload: dict):
     return {"ok": True, "imported": imported}
 
 
-@router.get("/api/servers/current")
-def current_server():
-    """识别游戏当前连着的服务器地址，并顺带 A2S_INFO 查名/延迟。"""
-    addr = server_query.current_server()
-    if not addr:
-        return {"ok": True, "address": None, "note": "未检测到游戏正在连接服务器"}
-    try:
-        host, port = _split_address(addr)
-    except ValueError:
-        return {"ok": True, "address": addr, "note": "地址无法解析"}
-    info = server_query.query_server(host, port)
-    return {"ok": True, "address": addr, "info": info}
+@router.post("/api/servers/query-batch")
+def query_servers(payload: dict):
+    """批量 A2S_INFO 查询，返回 {address: info}。
+
+    payload: {addresses: [str]}。单条失败降级，不阻塞整批。
+    """
+    p = payload or {}
+    addresses = p.get("addresses")
+    if not isinstance(addresses, list):
+        raise HTTPException(status_code=400, detail="addresses 必须是地址数组")
+    return {"servers": server_query.query_servers(addresses)}
