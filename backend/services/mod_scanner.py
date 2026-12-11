@@ -393,7 +393,10 @@ ADDONLIST_BACKUP_MAX_LIMIT = 200
 #   v7/v8: coverage 加了「必须带模型贴图」这道闸（xdr 那类动画库曾被判成
 #       8/8 生还者；v7 先试了按标准材质路径卡，把自定义目录的替换包全卡掉了），
 #       v6/v7 缓存里的错误覆盖结果必须重算
-_METADATA_VERSION = 8
+#   v9: 无常规封面时改从 VPK 内的 VGUI 立绘贴图（.vtf）解一张预览图当封面
+#       （s_panel_<角色> 也算角色立绘）；旧缓存里这类 Mod 是 thumbnail_url=None
+#       （空白占位），必须重算才会补上
+_METADATA_VERSION = 9
 
 # 旧版分类名（曾作为自动分类）：老缓存里可能残留，展示时一并过滤掉
 _LEGACY_CATEGORY_NAMES = {
@@ -1059,6 +1062,14 @@ def _get_vpk_data(path: Path) -> dict:
                         break
                 except:
                     continue
+            # 没有常规封面图：角色/皮肤类 Mod 常只带 VGUI 立绘贴图（.vtf），
+            # 从里面解一张当预览，避免这类本地 Mod 永远显示空白占位。
+            if not result.get('thumbnail_url') and any(
+                p.startswith('materials/vgui/') and p.endswith('.vtf') for p in manifest_paths
+            ):
+                portrait = _extract_vgui_portrait_cover(v, cache_key)
+                if portrait:
+                    result['thumbnail_url'] = f'/api/thumbnail?vpk_cover={portrait.name}'
     
     except Exception as e:
         print(f"[VPK] Error reading {path.name}: {e}")
@@ -1129,6 +1140,70 @@ def _get_vpk_cover_cached_path(cache_key: str) -> Optional[Path]:
         return cached_jpg
     if cached_png.exists():
         return cached_png
+    return None
+
+
+# VGUI 立绘里这些名字多半是 HUD 面板/计分板，不适合当封面。
+# 注意：s_panel_<角色> 虽然也在 HUD 里出现，但它其实是**角色立绘**，要保留
+# （角色/皮肤类 Mod 常只带它），只做降权，不作为排除项。
+_VGUI_PORTRAIT_SKIP = ('hud', 'scoreboard')
+
+
+def _pick_vgui_portrait_entries(v) -> list:
+    """从 VPK 里挑出可能是角色立绘的 VGUI 贴图（原始大小写路径），按可信度排序。
+
+    只认 materials/vgui/ 下的 .vtf，排除真正 HUD；s_panel/lobby/incap 变体降权
+    但仍可用（很多皮肤 Mod 只带这些）。任何异常返回空列表（不让扫描崩）。
+    """
+    scored = []
+    try:
+        for e in v:
+            s = str(e)
+            low = s.lower()
+            if not low.endswith('.vtf') or not low.startswith('materials/vgui/'):
+                continue
+            if low.startswith('materials/vgui/hud/'):
+                continue
+            base = low.rsplit('/', 1)[-1]
+            if any(k in base for k in _VGUI_PORTRAIT_SKIP):
+                continue
+            # 普通 HUD 面板（panel_xxx）排除；但 s_panel_<角色> 是角色立绘，保留
+            if 'panel_' in base and not base.startswith('s_panel'):
+                continue
+            penalty = 0
+            if base.startswith('s_panel'):
+                penalty += 1
+            if 'lobby' in base:
+                penalty += 2
+            if 'incap' in base:
+                penalty += 1
+            scored.append((penalty, len(s), s))
+        scored.sort()
+        return [c[2] for c in scored]
+    except Exception:
+        return []
+
+
+def _extract_vgui_portrait_cover(v, cache_key: str) -> Optional[Path]:
+    """无常规封面时，从 VPK 内的 VGUI 立绘贴图解一张 PNG 当封面（解出后磁盘缓存）。"""
+    try:
+        from .vtf import decode_vtf
+    except Exception:
+        return None
+    for name in _pick_vgui_portrait_entries(v):
+        try:
+            fp = v.get_file(name)
+            if not fp:
+                continue
+            png = decode_vtf(fp.read())
+            if not png:
+                continue
+            _VPK_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            out_path = _VPK_CACHE_DIR / f'{cache_key}.png'
+            out_path.write_bytes(png)
+            return out_path
+        except Exception:
+            continue
     return None
 
 
