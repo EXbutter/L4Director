@@ -17,7 +17,7 @@ const OPEN_KEY = 'l4d2.covBoard.open';
  * 只统计**已启用**的包：看板说的是「进游戏会看到什么」，不是「库里有什么」，
  * 所以禁用一张卡片，对应的成员会立刻退成虚框。
  */
-export function CoverageBoard({ onFillGaps }: { onFillGaps: (families: string[]) => void }) {
+export function CoverageBoard() {
   const mods = useStore((s) => s.mods);
   const roster = useStore((s) => s.coverageRoster);
   const fetchRoster = useStore((s) => s.fetchCoverageRoster);
@@ -48,11 +48,8 @@ export function CoverageBoard({ onFillGaps }: { onFillGaps: (families: string[])
 
   const totalCovered = families.reduce((n, f) => n + f.covered, 0);
   const totalAll = families.reduce((n, f) => n + f.total, 0);
-  // 「补齐缺口」只数**库里有包但没启用**的成员：库里压根没有替换包的，
-  // 补也补不上，把它们算进按钮数字只会让人反复点一个没用的按钮
-  const gaps = families.filter((f) =>
-    f.entities.some((e) => e.providers.length === 0 && e.available > 0),
-  );
+  // 「当前缺口」只数**库里有包但没启用**的成员：库里压根没有替换包的，
+  // 补也补不上，算进数字只会让人反复关注一个补不了的空。
   const gapCount = families.reduce(
     (n, f) => n + f.entities.filter((e) => e.providers.length === 0 && e.available > 0).length,
     0,
@@ -86,16 +83,17 @@ export function CoverageBoard({ onFillGaps }: { onFillGaps: (families: string[])
             </div>
 
             {gapCount > 0 && (
-              <button
+              // 「当前缺口」只做只读提示，不再是一个可点的动作 —— 补缺口统一走
+              // 「一键混搭」里的「只补缺口」选项，避免两个入口做同一件事。
+              <span
                 className="cov-board__gaps"
-                onClick={() => onFillGaps(gaps.map((f) => f.key))}
-                aria-label={
-                  '为这些还没有包替换的成员随机挑一个（库里有货才补得上）。'
-                  + '已经启用着的包一律不动 —— 只补缺，不拆已经搭好的组合。'
+                title={
+                  `当前有 ${gapCount} 个成员还没有包替换（且库里有可替换的包）。`
+                  + '要补上它们，点「一键混搭」并勾选「只补缺口」。'
                 }
               >
-                补齐缺口 <b>{gapCount}</b>
-              </button>
+                当前缺口 <b>{gapCount}</b>
+              </span>
             )}
         </div>
 

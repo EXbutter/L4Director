@@ -18,9 +18,6 @@ import './MixPanel.scss';
 
 interface Props {
   onClose: () => void;
-  /** 从看板的「补齐缺口」进来时：默认只补缺口，且只开有缺口的类别 */
-  initialFamilies?: string[];
-  gapOnlyDefault?: boolean;
 }
 
 /**
@@ -30,7 +27,7 @@ interface Props {
  * 拼出一套新的组合；两个包不能覆盖同一个成员（那在游戏里就是互相盖文件）。
  * 合集包（8 人生还者 + 21 把武器那种）一旦被挑中，它覆盖的成员整片落地。
  */
-export function MixPanel({ onClose, initialFamilies, gapOnlyDefault }: Props) {
+export function MixPanel({ onClose }: Props) {
   const mods = useStore((s) => s.mods);
   const rosterFromStore = useStore((s) => s.coverageRoster);
   const applyModMix = useStore((s) => s.applyModMix);
@@ -60,16 +57,11 @@ export function MixPanel({ onClose, initialFamilies, gapOnlyDefault }: Props) {
   const [families, setFamilies] = useState<string[]>(() => {
     // 只默认勾选「库里真的有包可换」的类别：一个候选都没有的类别勾上也是
     // 四行「库里没有替换它的 Mod」，白占版面
-    const usable = FAMILY_ORDER.filter(
+    return FAMILY_ORDER.filter(
       (f) => roster.some((r) => r.key === f) && (familyCounts[f] || 0) > 0,
     );
-    if (initialFamilies && initialFamilies.length > 0) {
-      const wanted = usable.filter((f) => initialFamilies.includes(f));
-      if (wanted.length > 0) return wanted;
-    }
-    return usable;
   });
-  const [gapOnly, setGapOnly] = useState(!!gapOnlyDefault);
+  const [gapOnly, setGapOnly] = useState(false);
 
   const roll = useMemo(
     () => rollMix(mods, roster, { families, gapOnly }),

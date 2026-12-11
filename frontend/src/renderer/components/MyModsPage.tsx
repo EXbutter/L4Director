@@ -681,10 +681,8 @@ export function MyModsPage() {
   const [dismissedConflicts, setDismissedConflicts] = useState<Set<string>>(loadDismissedConflicts);
   // Batch selection: set of selected mod names
   const [selectedMods, setSelectedMods] = useState<Set<string>>(new Set());
-  // 一键混搭面板：给每个角色 / 武器随机挑一个替换包
+  // 一键混搭面板：给每个角色 / 武器随机挑一个替换包（补缺口 = 面板里的「只补缺口」选项）
   const [mixOpen, setMixOpen] = useState(false);
-  // 从完整度看板的「补齐缺口」进来时带上的初始条件（只补缺口 + 有缺口的类别）
-  const [mixInit, setMixInit] = useState<{ families: string[]; gapOnly: boolean } | null>(null);
   // 「整套替换」筛选：只留下把某一类整个换完的 Mod（coverage.hit === total）
   const [fullSetFilter, setFullSetFilter] = useState(false);
   // Conflict tooltip: which mod's conflicts to show in hover tooltip, + position
@@ -2284,7 +2282,6 @@ export function MyModsPage() {
             <button
               className="filter-panel__mix"
               onClick={() => {
-                setMixInit(null);
                 setMixOpen(true);
               }}
               aria-label={
@@ -2785,16 +2782,9 @@ export function MyModsPage() {
 
       {/* ── 当前搭配完整度（常驻）──
           回答「现在启用着的包换了名单里的谁、还差谁」：彩色 = 已有包在换，
-          虚框 = 还是原版。看板本身只读，不改任何状态；「补齐缺口」把
-          有缺口的类别带进混搭面板，且默认只补缺口（不动已启用的组合）。 */}
-      {mods.length > 0 && (
-        <CoverageBoard
-          onFillGaps={(families) => {
-            setMixInit({ families, gapOnly: true });
-            setMixOpen(true);
-          }}
-        />
-      )}
+          虚框 = 还是原版。看板本身只读，不改任何状态；「当前缺口 N」也只是
+          只读提示 —— 补缺口统一在右上角「一键混搭」面板里勾「只补缺口」完成。 */}
+      {mods.length > 0 && <CoverageBoard />}
 
       {(loading || scanning) && mods.length === 0 ? (
         <div className="my-mods-status">
@@ -3975,11 +3965,8 @@ export function MyModsPage() {
 
       {mixOpen && (
         <MixPanel
-          initialFamilies={mixInit?.families}
-          gapOnlyDefault={mixInit?.gapOnly}
           onClose={() => {
             setMixOpen(false);
-            setMixInit(null);
           }}
         />
       )}
