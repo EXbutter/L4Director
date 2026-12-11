@@ -1,8 +1,11 @@
-// === 主题变量（PCL 启动器风格：单一主色 + 白/浅蓝扁平设计）===
+// === L4Director visual system: quiet surfaces, precise contrast ===
 // 主色支持「设置 → 主题色卡」自定义：运行时只覆盖 --accent / --accent-rgb
 // （以及标题栏底色/文字色），下面这些深浅色阶、边框、光晕、画布渐变全部由
 // color-mix() 从 --accent 推导，换色后整套皮肤自动跟随，不用逐处改样式。
 :root {
+  --surface-radius: 14px;
+  --surface-radius-sm: 10px;
+  --surface-shadow: 0 10px 34px rgba(17, 34, 51, 0.055);
   // 背景：极淡的主色底（PCL 内容区是淡天蓝底，换色卡后跟着主色走）
   --bg-primary: color-mix(in srgb, var(--accent) 5%, #f3f5f8);
   --bg-primary-solid: color-mix(in srgb, var(--accent) 2%, #fafbfc);
@@ -75,6 +78,7 @@
 }
 
 [data-theme='dark'] {
+  --surface-shadow: 0 12px 38px rgba(0, 0, 0, 0.22);
   // 暗色模式同样跟随主色：所有深色表面都由「主色 + 中性极深色」混出来。
   // 说明：这些底色早先是写死的深蓝（#0d1b2a / #0a1520 / rgba(28,48,68,…)），
   // 结果换色卡后只有按钮变红、主内容区还是深蓝 —— 现在统一从 --accent 推导，

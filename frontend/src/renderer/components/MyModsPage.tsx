@@ -58,6 +58,25 @@ function getModTitle(mod: { vpk_title?: string | null; display_name?: string; na
   return mod.vpk_title || mod.display_name || mod.name;
 }
 
+/** 依赖/被依赖列表里的小缩略图：有图显示图，无图或加载失败回退占位符（不留空白） */
+function DepThumb({ src, variant = 'list' }: { src: string | null; variant?: 'list' | 'option' }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  const base = variant === 'option' ? 'detail-drawer__dep-option-thumb' : 'detail-drawer__dep-thumb';
+  if (!src || failed) {
+    return <span className={`${base} ${base}--placeholder`} />;
+  }
+  return (
+    <img
+      src={src}
+      alt=""
+      className={base}
+      loading="lazy"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 function getStableModId(mod: ModData): string {
   // 用路径而不是文件名：addons 根与 workshop 下可能是同一个文件名（重复安装）
   return `mod-${mod.path || mod.name}`;
@@ -536,6 +555,7 @@ export function MyModsPage() {
     workshopUpdates, checkWorkshopUpdates, cancelWorkshopCheck, applyWorkshopUpdates,
     fetchAddonlistOrder, reorderAddonlist, applyModMix,
     fetchModDependencies, setModDependencies, fetchModDependents,
+    addModDependent, removeModDependent,
   } = useStore(useShallow((s) => ({
     mods: s.mods, packs: s.packs, fetchMods: s.fetchMods, refreshAll: s.refreshAll,
     fetchModsSilently: s.fetchModsSilently,
@@ -552,6 +572,7 @@ export function MyModsPage() {
     applyModMix: s.applyModMix,
     fetchModDependencies: s.fetchModDependencies, setModDependencies: s.setModDependencies,
     fetchModDependents: s.fetchModDependents,
+    addModDependent: s.addModDependent, removeModDependent: s.removeModDependent,
   })));
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState('name-asc');
@@ -688,13 +709,21 @@ export function MyModsPage() {
   const [detailClosing, setDetailClosing] = useState(false);
   const [depLoading, setDepLoading] = useState(false);
   const [depError, setDepError] = useState('');
-  const [depList, setDepList] = useState<{ id: string; title: string; downloaded: boolean; enabled: boolean }[]>([]);
+  const [depList, setDepList] = useState<{ id: string; title: string; downloaded: boolean; enabled: boolean; preview_url?: string }[]>([]);
   // 自定义依赖（用户手动声明的 Mod 名列表，可与工坊依赖并存）
   const [customDeps, setCustomDeps] = useState<string[]>([]);
   const [customDepDraft, setCustomDepDraft] = useState('');
   const [customDepSaving, setCustomDepSaving] = useState(false);
   // 反向依赖（哪些 Mod 声明依赖了当前 Mod）
   const [dependents, setDependents] = useState<string[]>([]);
+  // 工坊 children 反向依赖（谁依赖了这个工坊 ID），与自定义依赖分开存，展示时合并
+  const [workshopDependents, setWorkshopDependents] = useState<{ id: string; title: string; preview_url?: string }[]>([]);
+  // 「自定义被依赖」输入框：手动把某个本地 Mod 标记为「依赖当前 Mod」
+  const [depAddDraft, setDepAddDraft] = useState('');
+  const [depAddOpen, setDepAddOpen] = useState(false);
+  const [depAddHover, setDepAddHover] = useState(0);
+  const [depAddSaving, setDepAddSaving] = useState(false);
+  const depAddRef = useRef<HTMLDivElement | null>(null);
   // 自定义依赖输入框的下拉筛选：depDropdownOpen = 是否展开，depHoverIndex = 键盘高亮项
   const [depDropdownOpen, setDepDropdownOpen] = useState(false);
   const [depHoverIndex, setDepHoverIndex] = useState(0);
@@ -1095,6 +1124,16 @@ export function MyModsPage() {
   }, [detailClosing]);
 
   /** 打开右侧详细抽屉：展示 mod 基本信息，并查工坊前置依赖（若有）+ 自定义依赖 */
+  /** 拉取某个 Mod 的反向依赖（自定义反向 + 工坊 children 反向），写进 state */
+  const loadDependents = useCallback(async (modName: string, target?: ModData) => {
+    const aliases = target
+      ? [target.name, target.display_name, target.vpk_title].filter((x): x is string => Boolean(x && x.trim()))
+      : [];
+    const r = await fetchModDependents(modName, aliases, target?.workshop_id || undefined);
+    setDependents(r.dependents);
+    setWorkshopDependents(r.workshopDependents);
+  }, [fetchModDependents]);
+
   const openDetailDrawer = useCallback((modName: string) => {
     setDetailModName(modName);
     setDetailClosing(false);
@@ -1104,6 +1143,10 @@ export function MyModsPage() {
     setCustomDeps([]);
     setCustomDepDraft('');
     setDependents([]);
+    setWorkshopDependents([]);
+    setDepAddDraft('');
+    setDepAddOpen(false);
+    setDepAddHover(0);
 
     const target = mods.find((m) => m.name === modName);
 
@@ -1111,11 +1154,10 @@ export function MyModsPage() {
     fetchModDependencies(modName).then((deps) => setCustomDeps(deps));
 
     // 反向依赖：把当前 Mod 的「文件名 / 显示名 / vpk 标题」都当别名去匹配，
-    // 因为别的 Mod 声明依赖时填的可能是任意一种写法
+    // 因为别的 Mod 声明依赖时填的可能是任意一种写法；工坊 Mod 再带上 workshop_id
+    // 查工坊 children 反向依赖。
     if (target) {
-      const aliases = [target.name, target.display_name, target.vpk_title]
-        .filter((x): x is string => Boolean(x && x.trim()));
-      fetchModDependents(modName, aliases).then((ds) => setDependents(ds));
+      void loadDependents(modName, target);
     }
 
     // 工坊 Mod 才有可查的前置依赖链；本地 Mod 只展示详情 + 自定义依赖
@@ -1132,7 +1174,7 @@ export function MyModsPage() {
           setDepError(data?.detail || `请求失败（HTTP ${res.status}）`);
           return;
         }
-        const deps: { id: string; title: string; downloaded: boolean }[] = Array.isArray(data.dependencies) ? data.dependencies : [];
+        const deps: { id: string; title: string; downloaded: boolean; preview_url?: string }[] = Array.isArray(data.dependencies) ? data.dependencies : [];
         const enriched = deps.map((d) => {
           const local = mods.find((m) => m.workshop_id === d.id);
           return {
@@ -1140,6 +1182,7 @@ export function MyModsPage() {
             title: d.title || d.id,
             downloaded: Boolean(local) || Boolean(d.downloaded),
             enabled: Boolean(local && local.enabled),
+            preview_url: local ? (local.thumbnail_url ?? undefined) : (d.preview_url || ''),
           };
         });
         setDepList(enriched);
@@ -1149,7 +1192,60 @@ export function MyModsPage() {
         setDepLoading(false);
       }
     })();
-  }, [mods, fetchModDependencies, fetchModDependents]);
+  }, [mods, fetchModDependencies, loadDependents]);
+
+  /** 「自定义被依赖」候选：本地 Mod，排除自身与已存在的被依赖 */
+  const depAddCandidates = useMemo(() => {
+    const q = depAddDraft.trim().toLowerCase();
+    const existingNames = new Set(dependents);
+    const wsIds = new Set(workshopDependents.map((w) => w.id));
+    return mods.filter((m) => {
+      if (m.name === detailModName) return false;
+      if (existingNames.has(m.name)) return false;
+      if (m.workshop_id && wsIds.has(m.workshop_id)) return false;
+      if (!q) return true;
+      const title = getModTitle(m).toLowerCase();
+      const name = m.name.toLowerCase();
+      return title.includes(q) || name.includes(q) || (m.vpk_title || '').toLowerCase().includes(q);
+    }).slice(0, 20);
+  }, [depAddDraft, mods, dependents, workshopDependents, detailModName]);
+
+  /** 加一条自定义被依赖：让选中的 Mod 依赖当前 Mod */
+  const handleAddCustomDependent = async (explicitOwner?: string) => {
+    if (depAddSaving || !detailModName) return;
+    const picked = explicitOwner
+      ? mods.find((m) => m.name === explicitOwner)
+      : (depAddOpen && depAddCandidates[depAddHover]) || depAddCandidates[0];
+    if (!picked) return;
+    setDepAddSaving(true);
+    try {
+      const ok = await addModDependent(detailModName, picked.name);
+      if (ok) {
+        setDepAddDraft('');
+        setDepAddOpen(false);
+        setDepAddHover(0);
+        const target = mods.find((m) => m.name === detailModName);
+        await loadDependents(detailModName, target);
+      }
+    } finally {
+      setDepAddSaving(false);
+    }
+  };
+
+  /** 删除一条自定义被依赖：去掉那个 Mod 对当前 Mod 的依赖 */
+  const handleRemoveCustomDependent = async (ownerName: string) => {
+    if (depAddSaving || !detailModName) return;
+    setDepAddSaving(true);
+    try {
+      const ok = await removeModDependent(detailModName, ownerName);
+      if (ok) {
+        const target = mods.find((m) => m.name === detailModName);
+        await loadDependents(detailModName, target);
+      }
+    } finally {
+      setDepAddSaving(false);
+    }
+  };
 
   /** 添加一条自定义依赖（可选指定依赖名，不传则用输入框当前内容） */
   const handleAddCustomDep = async (explicitName?: string) => {
@@ -1220,6 +1316,18 @@ export function MyModsPage() {
     document.addEventListener('mousedown', onDoc);
     return () => document.removeEventListener('mousedown', onDoc);
   }, [depDropdownOpen]);
+
+  // 自定义被依赖下拉：点击外部关闭
+  useEffect(() => {
+    if (!depAddOpen) return;
+    const onDoc = (e: MouseEvent) => {
+      if (depAddRef.current && !depAddRef.current.contains(e.target as Node)) {
+        setDepAddOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, [depAddOpen]);
 
   const [submenuOnLeft, setSubmenuOnLeft] = useState(false);
   const [categoryOffset, setCategoryOffset] = useState(0);
@@ -3422,6 +3530,7 @@ export function MyModsPage() {
                       <div className="detail-drawer__deps">
                         {depList.map((d) => (
                           <div key={d.id} className="detail-drawer__dep">
+                            <DepThumb src={d.preview_url ? (resolveUrl(d.preview_url) || d.preview_url) : null} />
                             <div className="detail-drawer__dep-main">
                               <span className="detail-drawer__dep-title" title={d.title}>{d.title}</span>
                               <span className="detail-drawer__dep-id">#{d.id}</span>
@@ -3452,21 +3561,26 @@ export function MyModsPage() {
                   </div>
                   {customDeps.length > 0 && (
                     <div className="detail-drawer__deps">
-                      {customDeps.map((d) => (
-                        <div key={d} className="detail-drawer__dep">
-                          <div className="detail-drawer__dep-main">
-                            <span className="detail-drawer__dep-title" title={d}>{d}</span>
+                      {customDeps.map((d) => {
+                        const owner = mods.find((m) => m.name === d || getModTitle(m) === d);
+                        const thumb = owner ? resolveUrl(owner.thumbnail_url) : null;
+                        return (
+                          <div key={d} className="detail-drawer__dep">
+                            <DepThumb src={thumb} />
+                            <div className="detail-drawer__dep-main">
+                              <span className="detail-drawer__dep-title" title={d}>{d}</span>
+                            </div>
+                            <button
+                              className="detail-drawer__dep-remove"
+                              onClick={() => void handleRemoveCustomDep(d)}
+                              disabled={customDepSaving}
+                              aria-label={`删除依赖 ${d}`}
+                            >
+                              ✕
+                            </button>
                           </div>
-                          <button
-                            className="detail-drawer__dep-remove"
-                            onClick={() => void handleRemoveCustomDep(d)}
-                            disabled={customDepSaving}
-                            aria-label={`删除依赖 ${d}`}
-                          >
-                            ✕
-                          </button>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                   <div className="detail-drawer__dep-add" ref={depDropdownRef}>
@@ -3531,19 +3645,7 @@ export function MyModsPage() {
                                 onMouseEnter={() => setDepHoverIndex(i)}
                                 onClick={() => void handleAddCustomDep(display)}
                               >
-                                {thumb ? (
-                                  <img
-                                    src={thumb}
-                                    alt=""
-                                    className="detail-drawer__dep-option-thumb"
-                                    loading="lazy"
-                                    onError={(e) => {
-                                      (e.currentTarget as HTMLImageElement).style.visibility = 'hidden';
-                                    }}
-                                  />
-                                ) : (
-                                  <span className="detail-drawer__dep-option-thumb detail-drawer__dep-option-thumb--placeholder" />
-                                )}
+                                <DepThumb src={thumb} variant="option" />
                                 <span className="detail-drawer__dep-option-title" title={display}>{display}</span>
                                 <span className="detail-drawer__dep-option-name">{m.name}</span>
                               </button>
@@ -3558,26 +3660,126 @@ export function MyModsPage() {
                 {/* ── 被依赖（反向依赖，所有 Mod）── */}
                 <section className="detail-drawer__section">
                   <h4>被依赖</h4>
-                  {dependents.length === 0 ? (
-                    <div className="detail-drawer__hint">还没有别的 Mod 声明依赖它。</div>
-                  ) : (
+                  <div className="detail-drawer__hint">
+                    哪些 Mod 依赖它（自定义反向 + 工坊前置依赖）。可手动把某个本地 Mod 标记为依赖它。
+                  </div>
+                  {dependents.length > 0 || workshopDependents.length > 0 ? (
                     <div className="detail-drawer__deps">
+                      {/* 自定义反向（可删除） */}
                       {dependents.map((d) => {
                         const owner = mods.find((m) => m.name === d);
                         const display = owner ? getModTitle(owner) : d;
+                        const thumb = owner ? resolveUrl(owner.thumbnail_url) : null;
                         return (
                           <div key={d} className="detail-drawer__dep">
+                            <DepThumb src={thumb} />
                             <div className="detail-drawer__dep-main">
                               <span className="detail-drawer__dep-title" title={display}>{display}</span>
                               {owner && owner.name !== display && (
                                 <span className="detail-drawer__dep-id">{owner.name}</span>
                               )}
                             </div>
+                            <button
+                              className="detail-drawer__dep-remove"
+                              onClick={() => void handleRemoveCustomDependent(d)}
+                              disabled={depAddSaving}
+                              aria-label={`移除被依赖 ${display}`}
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        );
+                      })}
+                      {/* 工坊 children 反向（只读，来自 Steam，不可删） */}
+                      {workshopDependents.map((wd) => {
+                        const owner = mods.find((m) => m.workshop_id === wd.id);
+                        const display = owner ? getModTitle(owner) : (wd.title || wd.id);
+                        const thumb = (owner && owner.thumbnail_url)
+                          ? resolveUrl(owner.thumbnail_url)
+                          : (wd.preview_url ? resolveUrl(wd.preview_url) : null);
+                        return (
+                          <div key={`ws-${wd.id}`} className="detail-drawer__dep">
+                            <DepThumb src={thumb} />
+                            <div className="detail-drawer__dep-main">
+                              <span className="detail-drawer__dep-title" title={display}>{display}</span>
+                              {owner && owner.name !== display && (
+                                <span className="detail-drawer__dep-id">{owner.name}</span>
+                              )}
+                              <span className="detail-drawer__dep-id">工坊</span>
+                            </div>
                           </div>
                         );
                       })}
                     </div>
-                  )}
+                  ) : null}
+                  {/* 自定义被依赖：选择一个本地 Mod，让它依赖当前 Mod */}
+                  <div className="detail-drawer__dep-add" ref={depAddRef}>
+                    <input
+                      className="detail-drawer__dep-input"
+                      type="text"
+                      placeholder="搜索本地 Mod，添加为「依赖它」"
+                      value={depAddDraft}
+                      onChange={(e) => {
+                        setDepAddDraft(e.target.value);
+                        setDepAddOpen(true);
+                        setDepAddHover(0);
+                      }}
+                      onFocus={() => setDepAddOpen(true)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'ArrowDown') {
+                          e.preventDefault();
+                          setDepAddHover((i) => Math.min(i + 1, depAddCandidates.length - 1));
+                        } else if (e.key === 'ArrowUp') {
+                          e.preventDefault();
+                          setDepAddHover((i) => Math.max(i - 1, 0));
+                        } else if (e.key === 'Enter') {
+                          e.preventDefault();
+                          if (depAddOpen && depAddCandidates[depAddHover]) {
+                            void handleAddCustomDependent(depAddCandidates[depAddHover].name);
+                          }
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setDepAddOpen(false);
+                        }
+                      }}
+                      spellCheck={false}
+                    />
+                    <button
+                      className="detail-drawer__dep-addbtn"
+                      onClick={() => void handleAddCustomDependent()}
+                      disabled={depAddSaving || !depAddDraft.trim() || depAddCandidates.length === 0}
+                      aria-label="添加被依赖"
+                    >
+                      {depAddSaving ? '…' : '+'}
+                    </button>
+
+                    {depAddOpen && (
+                      <div className="detail-drawer__dep-dropdown">
+                        {depAddCandidates.length === 0 ? (
+                          <div className="detail-drawer__dep-dropdown-empty">没有匹配的 Mod</div>
+                        ) : (
+                          depAddCandidates.map((m, i) => {
+                            const display = getModTitle(m);
+                            const thumb = resolveUrl(m.thumbnail_url);
+                            return (
+                              <button
+                                key={m.path || m.name}
+                                type="button"
+                                className={`detail-drawer__dep-option${i === depAddHover ? ' is-active' : ''}`}
+                                onMouseEnter={() => setDepAddHover(i)}
+                                onClick={() => void handleAddCustomDependent(m.name)}
+                              >
+                                <DepThumb src={thumb} variant="option" />
+                                <span className="detail-drawer__dep-option-title" title={display}>{display}</span>
+                                <span className="detail-drawer__dep-option-name">{m.name}</span>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </section>
               </div>
             </div>

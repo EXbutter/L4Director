@@ -1,5 +1,5 @@
 import { useRef, useEffect, useState, useCallback } from 'react';
-import { useStore, getApiBase, formatGameElapsed, Page } from '../store/useStore';
+import { useStore, formatGameElapsed, Page } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { VERSION_LABEL, VERSION_DISPLAY, IS_BETA } from '../utils/appVersion';
 import { useUpdateStore, hasPendingUpdate } from '../store/useUpdateStore';
@@ -107,10 +107,6 @@ export function Sidebar() {
     gameDetected,
     packs,
     launchGame,
-    steamUser,
-    steamLoginInProgress,
-    initiateSteamLogin,
-    logoutSteam,
     gameState,
     gamePid,
     gameStateSince,
@@ -124,10 +120,6 @@ export function Sidebar() {
     gameDetected: Boolean(s.status?.game_detected),
     packs: s.packs,
     launchGame: s.launchGame,
-    steamUser: s.steamUser,
-    steamLoginInProgress: s.steamLoginInProgress,
-    initiateSteamLogin: s.initiateSteamLogin,
-    logoutSteam: s.logoutSteam,
     gameState: s.gameState,
     gamePid: s.gamePid,
     gameStateSince: s.gameStateSince,
@@ -343,46 +335,6 @@ export function Sidebar() {
       </div>
 
       <div className="sidebar-footer">
-        {/* Steam User Avatar / Login */}
-        <div
-          className={`sidebar-steam ${steamUser ? 'sidebar-steam--logged' : ''} ${steamLoginInProgress ? 'sidebar-steam--loading' : ''}`}
-          onClick={() => {
-            if (steamLoginInProgress) return;
-            if (steamUser) {
-              logoutSteam();
-            } else {
-              initiateSteamLogin();
-            }
-          }}
-          aria-label={steamUser
-            ? `读取到本机账号：${steamUser.nickname}（来自 Steam 本地配置，不代表已授权），点击清除`
-            : '读取本机 Steam 账号（读的是 Steam 自己记的最近登录用户，不会向 Valve 发请求）'}
-        >
-          {steamUser ? (
-            <>
-              <img
-                className="sidebar-steam__avatar"
-                src={`${getApiBase()}/api/auth/steam/avatar`}
-                alt={steamUser.nickname}
-                referrerPolicy="no-referrer"
-              />
-              <span className="sidebar-steam__name">{steamUser.nickname}</span>
-            </>
-          ) : (
-            <>
-              <div className="sidebar-steam__avatar sidebar-steam__avatar--default">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                  <circle cx="12" cy="8" r="4" />
-                  <path d="M4 22c0-4.418 3.582-8 8-8s8 3.582 8 8" />
-                </svg>
-              </div>
-              <span className="sidebar-steam__name">
-                {steamLoginInProgress ? '读取中...' : '读取本机账号'}
-              </span>
-            </>
-          )}
-        </div>
-
         {gameDetected ? (
           <div className="sidebar-status connected">
             <span className="sidebar-status-dot" />

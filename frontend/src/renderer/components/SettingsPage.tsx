@@ -69,6 +69,8 @@ export function SettingsPage() {
     addonsPath,
     setAddonsPath,
     autoDetectPath,
+    launchOptions,
+    setLaunchOptions,
     fetchSettings,
     fetchStatus,
     refreshAll,
@@ -100,6 +102,8 @@ export function SettingsPage() {
     addonsPath: s.addonsPath,
     setAddonsPath: s.setAddonsPath,
     autoDetectPath: s.autoDetectPath,
+    launchOptions: s.launchOptions,
+    setLaunchOptions: s.setLaunchOptions,
     fetchSettings: s.fetchSettings,
     fetchStatus: s.fetchStatus,
     refreshAll: s.refreshAll,
@@ -136,6 +140,8 @@ export function SettingsPage() {
   const baseline = (status as { official_baseline?: OfficialBaseline } | null)?.official_baseline;
 
   const [inputPath, setInputPath] = useState(addonsPath || '');
+  const [launchOptionsInput, setLaunchOptionsInput] = useState(launchOptions);
+  const [launchOptionsSaving, setLaunchOptionsSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [bgProcessing, setBgProcessing] = useState(false);
   // 「禁用动图」开关（性能分区）：偏好存在 localStorage 里（见 utils/animationPreference.ts），
@@ -414,6 +420,21 @@ export function SettingsPage() {
     setInputPath(addonsPath || '');
   }, [addonsPath]);
 
+  useEffect(() => {
+    setLaunchOptionsInput(launchOptions);
+  }, [launchOptions]);
+
+  const handleSaveLaunchOptions = async () => {
+    if (launchOptionsSaving) return;
+    setLaunchOptionsSaving(true);
+    try {
+      const ok = await setLaunchOptions(launchOptionsInput.trim());
+      if (ok) showToast('启动参数已保存', 'success');
+    } finally {
+      setLaunchOptionsSaving(false);
+    }
+  };
+
   const handleSave = async () => {
     if (!inputPath.trim()) return;
     setSaveStatus('saving');
@@ -587,6 +608,40 @@ export function SettingsPage() {
                 )}
               </p>
             )}
+          </div>
+        </div>
+
+        {/* 启动参数 Section */}
+        <div className="content-section" style={{ marginBottom: 14 }}>
+          <div className="section-header">
+            <h2>启动参数</h2>
+          </div>
+          <div className="settings-group">
+            <p className="settings-desc">
+              给《求生之路 2》额外传入启动参数（空格分隔），点击左侧「启动游戏」时追加在
+              <code>-insecure</code> 之后原样传给游戏。留空 = 用默认启动。示例：<code>-novid -windowed -w 1280 -h 720</code>
+            </p>
+            <div className="settings-path-row">
+              <input
+                type="text"
+                className="settings-path-input"
+                placeholder="例如: -novid -windowed -w 1280 -h 720"
+                value={launchOptionsInput}
+                onChange={(e) => setLaunchOptionsInput(e.target.value)}
+                spellCheck={false}
+              />
+              <button
+                className="settings-btn settings-btn--primary"
+                onClick={() => void handleSaveLaunchOptions()}
+                disabled={launchOptionsSaving}
+              >
+                {launchOptionsSaving ? '保存中…' : '保存'}
+              </button>
+            </div>
+            <p className="settings-hint" style={{ marginTop: 8 }}>
+              注意：加 <code>-insecure</code> 可放行未签名插件，但会失去 VAC 服务器保护；
+              若装了 8 人插件，软件会自动带上它，无需手动填。
+            </p>
           </div>
         </div>
 

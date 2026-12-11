@@ -285,12 +285,6 @@ export interface BackgroundSettings {
   uiTransparency: number;     // 0 - 100，内部窗口（容器底色 + 毛玻璃面板）透明度：越高越透
 }
 
-export interface SteamUser {
-  steamId: string;
-  nickname: string;
-  avatarUrl: string;
-}
-
 export interface GpuAccelerationStatus {
   gpuAccelerationDisabled: boolean;
 }
@@ -440,6 +434,10 @@ interface AppState {
   fetchSettings: () => Promise<void>;
   setAddonsPath: (path: string) => Promise<boolean>;
   autoDetectPath: () => Promise<boolean>;
+  /** 用户自定义的 L4D2 启动参数原文（空串 = 默认） */
+  launchOptions: string;
+  /** 保存启动参数，返回是否成功 */
+  setLaunchOptions: (options: string) => Promise<boolean>;
   toggleMod: (modName: string, path?: string) => Promise<void>;
   /** 给缺 addoninfo.txt 的本地 Mod 补一份（会重写该 vpk，重建后逐条目校验）。 */
   addAddoninfo: (modName: string, path?: string) => Promise<boolean>;
@@ -487,10 +485,12 @@ interface AppState {
   refreshServerFavorite: (serverId: string) => Promise<ServerQueryResult>;
   /** 读 Steam 服务器历史（按最近玩倒序） */
   fetchServerHistory: () => Promise<ServerHistoryEntry[]>;
-  /** 从 Steam 历史导入到收藏（去重），返回导入条数 */
-  importServerHistory: (limit?: number) => Promise<number>;
-  /** 识别游戏当前连着的服务器地址 */
-  fetchCurrentServer: () => Promise<{ address: string | null; info?: ServerQueryResult; note?: string }>;
+  /** 从 Steam 历史导入到收藏（去重）：传地址列表精确导入，或传 limit 导入前 N 条 */
+  importServerHistory: (options?: { addresses?: string[]; limit?: number }) => Promise<number>;
+  /** 批量 A2S_INFO 查询，返回 {address: info} */
+  queryServerBatch: (addresses: string[]) => Promise<Record<string, ServerQueryResult>>;
+  /** 清空 Steam 服务器浏览历史，返回清掉的账号文件数 */
+  clearServerHistory: () => Promise<number>;
 
   /**
    * 新建整合包。`modNames` 可选：创建时直接带上成员（「把已启用 Mod 一键导入」用），
@@ -636,15 +636,18 @@ interface AppState {
   /** 设置某个 Mod 的自定义依赖（整体替换） */
   setModDependencies: (modName: string, dependencies: string[]) => Promise<string[]>;
   /** 读某个 Mod 的反向依赖（哪些 Mod 声明依赖了它） */
-  fetchModDependents: (modName: string, aliases?: string[]) => Promise<string[]>;
+  fetchModDependents: (
+    modName: string,
+    aliases?: string[],
+    workshopId?: string,
+  ) => Promise<{ dependents: string[]; workshopDependents: { id: string; title: string; preview_url?: string }[] }>;
+  /** 加一条「自定义被依赖」：让 owner 依赖当前 Mod */
+  addModDependent: (modName: string, owner: string) => Promise<boolean>;
+  /** 删除一条「自定义被依赖」：去掉 owner 对当前 Mod 的依赖 */
+  removeModDependent: (modName: string, owner: string) => Promise<boolean>;
   confirmDeleteMod: (modName: string) => Promise<void>;
   setDeleteConfirmMod: (modName: string | null) => void;
   deleteConfirmMod: string | null;
-  steamUser: SteamUser | null;
-  steamLoginInProgress: boolean;
-  initiateSteamLogin: () => Promise<void>;
-  checkSteamAuth: () => Promise<void>;
-  logoutSteam: () => void;
   checkBackendConnection: () => Promise<void>;
   setBackendConnected: (connected: boolean) => void;
   exportLogs: () => Promise<void>;
@@ -1135,6 +1138,7 @@ export const useStore = create<AppState>((set, get) => ({
   status: null,
   workshopUpdates: null,
   addonsPath: null,
+  launchOptions: '',
   loading: false,
   error: null,
   background: loadBackground(),
@@ -1145,8 +1149,6 @@ export const useStore = create<AppState>((set, get) => ({
   contextMenu: null,
   packContextMenu: null,
   deleteConfirmMod: null,
-  steamUser: null,
-  steamLoginInProgress: false,
   backendConnected: false,
   retryCount: 0,
   gpuAccelerationDisabled: false,
@@ -1556,12 +1558,15 @@ export const useStore = create<AppState>((set, get) => ({
     }
   },
 
-  importServerHistory: async (limit = 0) => {
+  importServerHistory: async (options) => {
     try {
+      const body: Record<string, unknown> = {};
+      if (options?.addresses) body.addresses = options.addresses;
+      else if (options?.limit) body.limit = options.limit;
       const res = await fetchWithTimeout(`${API_BASE}/api/servers/import-history`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ limit }),
+        body: JSON.stringify(body),
       }, 10000);
       const data = await res.json().catch(() => ({} as any));
       if (!res.ok) {
@@ -1577,18 +1582,35 @@ export const useStore = create<AppState>((set, get) => ({
     }
   },
 
-  fetchCurrentServer: async () => {
+  queryServerBatch: async (addresses) => {
     try {
-      const res = await fetchWithTimeout(`${API_BASE}/api/servers/current`, {}, 8000);
-      if (!res.ok) return { address: null };
+      const res = await fetchWithTimeout(`${API_BASE}/api/servers/query-batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ addresses }),
+      }, 10000);
+      if (!res.ok) return {};
       const data = await res.json().catch(() => ({} as any));
-      return {
-        address: typeof data.address === 'string' ? data.address : null,
-        info: data.info,
-        note: data.note,
-      };
+      return (data.servers && typeof data.servers === 'object' ? data.servers : {}) as Record<string, ServerQueryResult>;
     } catch {
-      return { address: null };
+      return {};
+    }
+  },
+
+  clearServerHistory: async () => {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE}/api/servers/history`, {
+        method: 'DELETE',
+      }, 8000);
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        showToast(data.detail || '清空历史失败', 'error');
+        return 0;
+      }
+      return typeof data.cleared === 'number' ? data.cleared : 0;
+    } catch {
+      showToast('清空历史失败：无法连接到后端服务', 'error');
+      return 0;
     }
   },
 
@@ -2496,7 +2518,11 @@ export const useStore = create<AppState>((set, get) => ({
     try {
       const res = await fetch(`${API_BASE}/api/settings`);
       const data = await res.json();
-      set({ addonsPath: data.addons_path, error: null });
+      set({
+        addonsPath: data.addons_path,
+        launchOptions: typeof data.launch_options === 'string' ? data.launch_options : '',
+        error: null,
+      });
     } catch (e) {
       set({ error: '无法连接到后端服务' });
     }
@@ -2566,6 +2592,27 @@ export const useStore = create<AppState>((set, get) => ({
       return false;
     } catch (e) {
       set({ error: '自动检测失败：无法连接到后端服务' });
+      return false;
+    }
+  },
+
+  setLaunchOptions: async (options) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/settings/launch-options`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ options }),
+      });
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        showToast(data.detail || '保存启动参数失败', 'error');
+        return false;
+      }
+      const saved = typeof data.launch_options === 'string' ? data.launch_options : options;
+      set({ launchOptions: saved });
+      return true;
+    } catch {
+      showToast('保存启动参数失败：无法连接到后端服务', 'error');
       return false;
     }
   },
@@ -2980,17 +3027,58 @@ export const useStore = create<AppState>((set, get) => ({
     }
   },
 
-  fetchModDependents: async (modName, aliases = []) => {
+  fetchModDependents: async (modName, aliases = [], workshopId) => {
     try {
-      const q = aliases.length
-        ? `?aliases=${encodeURIComponent(aliases.join(','))}`
-        : '';
+      const params = new URLSearchParams();
+      if (aliases.length) params.set('aliases', aliases.join(','));
+      if (workshopId) params.set('workshop_id', workshopId);
+      const q = params.toString() ? `?${params.toString()}` : '';
       const res = await fetch(`${API_BASE}/api/mods/${encodeURIComponent(modName)}/dependents${q}`);
-      if (!res.ok) return [];
+      if (!res.ok) return { dependents: [], workshopDependents: [] };
       const data = await res.json().catch(() => ({} as any));
-      return Array.isArray(data.dependents) ? data.dependents : [];
+      return {
+        dependents: Array.isArray(data.dependents) ? data.dependents : [],
+        workshopDependents: Array.isArray(data.workshop_dependents) ? data.workshop_dependents : [],
+      };
     } catch {
-      return [];
+      return { dependents: [], workshopDependents: [] };
+    }
+  },
+
+  addModDependent: async (modName, owner) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/mods/${encodeURIComponent(modName)}/dependents`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ owner }),
+      });
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        showToast(data.detail || '添加被依赖失败', 'error');
+        return false;
+      }
+      return true;
+    } catch {
+      showToast('添加被依赖失败：无法连接到后端服务', 'error');
+      return false;
+    }
+  },
+
+  removeModDependent: async (modName, owner) => {
+    try {
+      const res = await fetch(
+        `${API_BASE}/api/mods/${encodeURIComponent(modName)}/dependents?owner=${encodeURIComponent(owner)}`,
+        { method: 'DELETE' },
+      );
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        showToast(data.detail || '删除被依赖失败', 'error');
+        return false;
+      }
+      return true;
+    } catch {
+      showToast('删除被依赖失败：无法连接到后端服务', 'error');
+      return false;
     }
   },
 
@@ -3012,69 +3100,6 @@ export const useStore = create<AppState>((set, get) => ({
   confirmDeleteMod: async (modName) => {
     await get().deleteMod(modName);
     set({ deleteConfirmMod: null });
-  },
-
-  initiateSteamLogin: async () => {
-    // 防抖：启动阶段 backendConnected / backend:ready 可能连续触发多次，
-    // 早期实现会重复发起 3 次登录请求（后端每次都要联网取头像，网络不通时会各卡一个超时）
-    if (get().steamLoginInProgress || get().steamUser) return;
-    try {
-      set({ steamLoginInProgress: true });
-      const res = await fetch(`${API_BASE}/api/auth/steam/login`, { method: 'POST' });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.authenticated && data.user) {
-          set({
-            steamUser: data.user,
-            steamLoginInProgress: false,
-          });
-        } else {
-          set({
-            steamLoginInProgress: false,
-          });
-          if (data.error) {
-            console.error('Steam login error:', data.error);
-            set({ error: data.error });
-          }
-        }
-      } else {
-        set({ steamLoginInProgress: false });
-      }
-    } catch (e) {
-      console.error('Steam login error:', e);
-      set({ steamLoginInProgress: false });
-    }
-  },
-
-  checkSteamAuth: async () => {
-    try {
-      const res = await fetch(`${API_BASE}/api/auth/steam/status`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data.authenticated && data.user) {
-          set({ steamUser: data.user });
-        }
-      }
-    } catch (e) {
-      // Ignore
-    }
-  },
-
-  logoutSteam: async () => {
-    try {
-      await fetch(`${API_BASE}/api/auth/steam/logout`, { method: 'POST' });
-    } catch (e) {
-      // Ignore
-    }
-    // 清除内置浏览器的 cookie，确保 Steam 真正退出
-    try {
-      if ((window as any).electronAPI?.clearWorkshopCookies) {
-        await (window as any).electronAPI.clearWorkshopCookies();
-      }
-    } catch (e) {
-      console.error('Failed to clear workshop cookies:', e);
-    }
-    set({ steamUser: null });
   },
 
   enablePackMods: async (packId: string, enable?: boolean) => {

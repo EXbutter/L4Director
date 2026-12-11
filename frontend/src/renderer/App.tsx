@@ -35,9 +35,9 @@ const MAX_BYTES = 8 * 1024 * 1024 * 1024; // 8 GB
 /**
  * 把「非首屏必需」的启动任务排到首帧之后执行。
  *
- * 启动时有几件事（背景图压缩、读取界面缩放、Steam 登录、轮询器初始化）
- * 会与首屏渲染抢同一个主线程 / 网络栈。其中 Steam 登录还要走一次外网请求
- * （网络差时会等到超时），放在首帧前跑会明显拖慢「窗口打开就有内容」的观感。
+ * 启动时有几件事（背景图压缩、读取界面缩放、轮询器初始化）
+ * 会与首屏渲染抢同一个主线程 / 网络栈，放在首帧前跑会拖慢
+ * 「窗口打开就有内容」的观感。
  * 这里统一延后到首帧绘制完成 + 一小段空闲，用户几乎察觉不到差别。
  */
 function deferNonCritical(task: () => void, delay = 200) {
@@ -705,9 +705,6 @@ function App() {
     // 自定义标签池：筛选栏和 Mod 右键菜单都依赖它。
     // 跟着这一轮一起拉，而不是等用户打开「我的 Mod」——否则第一眼会以为标签没了。
     useStore.getState().fetchCustomTags();
-    // Steam 登录要发外网请求（网络差时会等到超时）：一定不能挡住首屏，
-    // 延迟到空闲时再发起（失败也只会让左下角显示「登录 Steam」）
-    deferNonCritical(() => useStore.getState().initiateSteamLogin(), 600);
   }, [backendConnected]);
 
   const renderPage = () => {
@@ -790,29 +787,32 @@ function App() {
       {/* 底部浮动 HUD：「应用」按钮 / 容量条 / 冲突角标。
           都是贴窗口底部的 absolute 定位，下载页自带一条同样贴底的底部操作栏
           （输出目录 + 线程 + 开始下载），两者必然重叠 —— 所以在下载页整体隐藏。
-          其中容量条与冲突角标只在「我的 Mod」页渲染（见下方说明）。 */}
+          其中「应用」按钮只在「我的 Mod」与「整合包」页显示（这两页才操作启停），
+          容量条与冲突角标只在「我的 Mod」页渲染（见下方说明）。 */}
       {currentPage !== 'download' && (
         <>
           {/* 「应用」：把软件里的启停设置写回 addonlist.txt —— 放在主内容左下角。
               有改动没应用时按钮点亮（见 store.modsDirty），一眼能看出还没同步给游戏。 */}
-          <button
-            className={[
-              'app-apply',
-              modsDirty ? 'app-apply--dirty' : '',
-              applyingPrefs ? 'app-apply--busy' : '',
-            ]
-              .filter(Boolean)
-              .join(' ')}
-            onClick={() => void applyModPrefsToGame()}
-            disabled={applyingPrefs || !modsDirty}
-            aria-label={
-              modsDirty
-                ? '把这里的启用/禁用状态写入 addonlist.txt。游戏运行中：点完在游戏主页面进一次「附加内容」，游戏会重读并应用；游戏未运行：下次启动游戏即生效'
-                : '当前没有未应用的改动（改过 Mod 启停后这个按钮才会亮起）'
-            }
-          >
-            {applyingPrefs ? '应用中' : '应用'}
-          </button>
+          {(currentPage === 'my-mods' || currentPage === 'packs') && (
+            <button
+              className={[
+                'app-apply',
+                modsDirty ? 'app-apply--dirty' : '',
+                applyingPrefs ? 'app-apply--busy' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              onClick={() => void applyModPrefsToGame()}
+              disabled={applyingPrefs || !modsDirty}
+              aria-label={
+                modsDirty
+                  ? '把这里的启用/禁用状态写入 addonlist.txt。游戏运行中：点完在游戏主页面进一次「附加内容」，游戏会重读并应用；游戏未运行：下次启动游戏即生效'
+                  : '当前没有未应用的改动（改过 Mod 启停后这个按钮才会亮起）'
+              }
+            >
+              {applyingPrefs ? '应用中' : '应用'}
+            </button>
+          )}
 
           {/* 容量胶囊 + 冲突角标都只属于「我的 Mod」语境：
               前者统计已启用 Mod 的载入占用，后者是冲突条数 —— 在其它页面

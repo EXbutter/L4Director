@@ -220,11 +220,11 @@
 // ── 主体两栏（窄窗口单列）──
 .home-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 1fr) 380px;
   gap: 16px;
   align-items: start;
 
-  @media (max-width: 1024px) {
+  @media (max-width: 1120px) {
     grid-template-columns: 1fr;
   }
 }
@@ -935,8 +935,7 @@
   gap: 6px;
 }
 
-.home-server__name,
-.home-server__addr {
+.home-server__input {
   min-width: 0;
   height: 30px;
   padding: 0 9px;
@@ -956,15 +955,15 @@
     color: var(--text-muted);
     opacity: 0.8;
   }
-}
 
-.home-server__name {
-  flex: 0 0 42%;
-}
+  &--name {
+    flex: 0 0 42%;
+  }
 
-.home-server__addr {
-  flex: 1;
-  font-family: var(--font-mono);
+  &--addr {
+    flex: 1;
+    font-family: var(--font-mono);
+  }
 }
 
 .home-server__add {
@@ -1049,15 +1048,28 @@
   white-space: nowrap;
 }
 
+// 地址行：单行省略，别和状态信息挤在同一行导致换行截断
 .home-server__meta .home-server__addr {
   flex: none;
   font-size: 11px;
   font-family: var(--font-mono);
   color: var(--text-muted);
-  // IP + 地图 + 人数 + 延迟 一行塞不下时省略，不撑破容器
+  line-height: 1.4;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+// 状态行（地图 · 人数 · 延迟）：独立一行，单行不换行（字段少，宽度足够）
+.home-server__meta .home-server__status {
+  flex: none;
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  line-height: 1.4;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .home-server__join {
@@ -1132,29 +1144,6 @@
   &:hover:not(:disabled) {
     background: rgba(239, 68, 68, 0.1);
     border-color: #ef4444;
-  }
-}
-
-.home-server__current {
-  margin-bottom: 8px;
-  padding: 7px 10px;
-  border: 1px solid rgba(34, 197, 94, 0.35);
-  border-radius: 8px;
-  background: rgba(34, 197, 94, 0.08);
-  font-size: 12px;
-  color: var(--text-secondary);
-
-  code {
-    font-family: var(--font-mono);
-    color: var(--text-primary);
-    margin: 0 4px;
-  }
-
-  &-name {
-    display: block;
-    margin-top: 2px;
-    color: var(--text-primary);
-    font-weight: 600;
   }
 }
 
@@ -1266,4 +1255,29 @@
   &:nth-child(2) {
     animation-delay: 135ms;
   }
+}
+
+// ── 导入服务器弹窗：名称 + IP 两行展示 ──
+.home-page .add-mods-item__name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.home-page .add-mods-item__title {
+  font-size: 13px;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-page .add-mods-item__addr {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

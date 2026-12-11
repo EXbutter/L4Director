@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../store/useStore';
-import type { DiagnoseIssue, DiagnoseKpi } from '../store/useStore';
+import type { DiagnoseIssue, DiagnoseKpi, ServerHistoryEntry } from '../store/useStore';
 import { confirmDialog } from './ConfirmDialog';
 import { showToast } from './Toast';
 import { VERSION_LABEL } from '../utils/appVersion';
@@ -104,7 +104,9 @@ export function HomePage() {
     joinServer,
     refreshServerFavorite,
     importServerHistory,
-    fetchCurrentServer,
+    fetchServerHistory,
+    queryServerBatch,
+    clearServerHistory,
     clearServerFavorites,
   } = useStore(
     useShallow((s) => ({
@@ -126,7 +128,9 @@ export function HomePage() {
       joinServer: s.joinServer,
       refreshServerFavorite: s.refreshServerFavorite,
       importServerHistory: s.importServerHistory,
-      fetchCurrentServer: s.fetchCurrentServer,
+      fetchServerHistory: s.fetchServerHistory,
+      queryServerBatch: s.queryServerBatch,
+      clearServerHistory: s.clearServerHistory,
       clearServerFavorites: s.clearServerFavorites,
     }))
   );
@@ -311,7 +315,11 @@ export function HomePage() {
   const [serverAddress, setServerAddress] = useState('');
   const [addingServer, setAddingServer] = useState(false);
   const [importingHistory, setImportingHistory] = useState(false);
-  const [currentServerInfo, setCurrentServerInfo] = useState<{ address: string | null; info?: any }>({ address: null });
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [historyEntries, setHistoryEntries] = useState<ServerHistoryEntry[]>([]);
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyNames, setHistoryNames] = useState<Record<string, string>>({});
+  const [selectedImport, setSelectedImport] = useState<Set<string>>(new Set());
   const [refreshingIds, setRefreshingIds] = useState<Set<string>>(new Set());
 
   // 进入主页时拉一次服务器收藏（后端在线时）
@@ -358,28 +366,79 @@ export function HomePage() {
     }
   };
 
-  const handleImportHistory = async () => {
-    if (importingHistory) return;
+  const handleOpenImportModal = async () => {
+    if (showImportModal) return;
+    setShowImportModal(true);
+    setHistorySearch('');
+    setHistoryNames({});
+    setSelectedImport(new Set());
+    const entries = await fetchServerHistory();
+    setHistoryEntries(entries);
+
+    // 历史可能几百条（多账号合并），一次性批量查名字会卡到整体超时。
+    // 这里只解析最近的 N 条，且分块渐进填充——列表先秒显 IP，名字陆续补上。
+    const RECENT = 30;
+    const CHUNK = 12;
+    const recent = entries.slice(0, RECENT);
+    const names: Record<string, string> = {};
+    for (let i = 0; i < recent.length; i += CHUNK) {
+      const chunk = recent.slice(i, i + CHUNK);
+      const infos = await queryServerBatch(chunk.map((e) => e.address));
+      for (const e of chunk) {
+        const info = infos[e.address];
+        if (info?.ok && info.name) names[e.address] = info.name;
+      }
+      setHistoryNames({ ...names });
+    }
+  };
+
+  const handleImportSelected = async () => {
+    if (importingHistory || selectedImport.size === 0) return;
     setImportingHistory(true);
     try {
-      const n = await importServerHistory(0);
+      const n = await importServerHistory({ addresses: Array.from(selectedImport) });
       if (n > 0) {
-        showToast(`已从 Steam 历史导入 ${n} 个服务器`, 'info');
+        showToast(`已导入 ${n} 个服务器`, 'info');
       } else {
-        showToast('没有新的服务器可导入（历史里的地址都已收藏）', 'info');
+        showToast('所选服务器都已收藏', 'info');
       }
+      setShowImportModal(false);
+      setSelectedImport(new Set());
     } finally {
       setImportingHistory(false);
     }
   };
 
-  const handleDetectCurrent = async () => {
-    const r = await fetchCurrentServer();
-    setCurrentServerInfo({ address: r.address, info: r.info });
-    if (r.address) {
-      showToast(`当前服务器：${r.address}`, 'info');
+  const handleToggleImportSelect = (address: string) => {
+    setSelectedImport((prev) => {
+      const next = new Set(prev);
+      if (next.has(address)) next.delete(address);
+      else next.add(address);
+      return next;
+    });
+  };
+
+  const handleClearServerHistory = async () => {
+    const ok = await confirmDialog({
+      title: '清空服务器历史',
+      tone: 'warning',
+      description: (
+        <>
+          将清空软件里的服务器历史列表（记录一个「清空时间点」，<strong>不会改动 Steam 文件</strong>）。
+          之后 Steam 里新玩过的服务器会照常出现。
+        </>
+      ),
+      confirmText: '清空历史',
+    });
+    if (!ok) return;
+    const n = await clearServerHistory();
+    if (n > 0) {
+      setHistoryEntries([]);
+      setHistoryNames({});
+      setSelectedImport(new Set());
+      showToast('已清空服务器历史', 'info');
     } else {
-      showToast('未检测到游戏正在连接服务器', 'info');
+      showToast('没有可清空的历史记录', 'info');
     }
   };
 
@@ -746,18 +805,11 @@ export function HomePage() {
               <div className="home-server__toolbar">
                 <button
                   className="home-server__tool"
-                  onClick={() => void handleDetectCurrent()}
-                  aria-label="识别当前正在玩的服务器"
-                >
-                  识别当前
-                </button>
-                <button
-                  className="home-server__tool"
-                  onClick={() => void handleImportHistory()}
+                  onClick={() => void handleOpenImportModal()}
                   disabled={importingHistory}
-                  aria-label="从 Steam 历史导入玩过的服务器"
+                  aria-label="从 Steam 历史筛选导入服务器"
                 >
-                  {importingHistory ? '导入中…' : '导入历史'}
+                  导入历史
                 </button>
                 {serverFavorites.length > 0 && (
                   <button
@@ -771,23 +823,10 @@ export function HomePage() {
               </div>
             </div>
 
-            {currentServerInfo.address && (
-              <div className="home-server__current">
-                当前服务器：
-                <code>{currentServerInfo.address}</code>
-                {currentServerInfo.info?.ok && (
-                  <span className="home-server__current-name">
-                    {currentServerInfo.info.name}
-                    {currentServerInfo.info.ping_ms != null && ` · ${currentServerInfo.info.ping_ms}ms`}
-                  </span>
-                )}
-              </div>
-            )}
-
             <div className="home-server">
               <div className="home-server__form">
                 <input
-                  className="home-server__name"
+                  className="home-server__input home-server__input--name"
                   type="text"
                   placeholder="备注名（可选）"
                   value={serverName}
@@ -795,7 +834,7 @@ export function HomePage() {
                   spellCheck={false}
                 />
                 <input
-                  className="home-server__addr"
+                  className="home-server__input home-server__input--addr"
                   type="text"
                   placeholder="IP:端口 或 域名:端口"
                   value={serverAddress}
@@ -818,7 +857,7 @@ export function HomePage() {
               <div className="home-server__list">
                 {serverFavorites.length === 0 ? (
                   <div className="home-server__empty">
-                    还没有收藏的服务器。点「导入历史」可一键导入玩过的服务器。
+                    还没有收藏的服务器。点「导入历史」可从 Steam 历史筛选导入玩过的服务器。
                   </div>
                 ) : (
                   serverFavorites.map((srv) => {
@@ -827,24 +866,26 @@ export function HomePage() {
                       <div key={srv.id} className="home-server__item">
                         <div className="home-server__meta">
                           <span className="home-server__name" title={displayName}>{displayName}</span>
-                          <span className="home-server__addr">
-                            {srv.address}
-                            {srv.map && <span className="home-server__map"> · {srv.map}</span>}
-                            {srv.players != null && srv.max_players != null && (
-                              <span className="home-server__players">
-                                {' · '}{srv.players}/{srv.max_players} 人
-                              </span>
-                            )}
-                            {srv.ping_ms != null && (
-                              <span
-                                className={`home-server__ping${
-                                  srv.ping_ms < 80 ? ' is-good' : srv.ping_ms < 150 ? ' is-mid' : ' is-bad'
-                                }`}
-                              >
-                                {' · '}{srv.ping_ms}ms
-                              </span>
-                            )}
-                          </span>
+                          <span className="home-server__addr" title={srv.address}>{srv.address}</span>
+                          {(srv.map || (srv.players != null && srv.max_players != null) || srv.ping_ms != null) && (
+                            <span className="home-server__status">
+                              {srv.map && <span className="home-server__map">{srv.map}</span>}
+                              {srv.players != null && srv.max_players != null && (
+                                <span className="home-server__players">
+                                  {srv.map ? ' · ' : ''}{srv.players}/{srv.max_players} 人
+                                </span>
+                              )}
+                              {srv.ping_ms != null && (
+                                <span
+                                  className={`home-server__ping${
+                                    srv.ping_ms < 80 ? ' is-good' : srv.ping_ms < 150 ? ' is-mid' : ' is-bad'
+                                  }`}
+                                >
+                                  {(srv.map || (srv.players != null && srv.max_players != null)) ? ' · ' : ''}{srv.ping_ms}ms
+                                </span>
+                              )}
+                            </span>
+                          )}
                         </div>
                         <button
                           className="home-server__refresh"
@@ -877,6 +918,110 @@ export function HomePage() {
           </section>
         </aside>
       </div>
+
+      {showImportModal && (
+        <div
+          className="modal-overlay"
+          onClick={() => {
+            if (importingHistory) return;
+            setShowImportModal(false);
+            setSelectedImport(new Set());
+          }}
+        >
+          <div className="modal-content modal-content--wide" onClick={(e) => e.stopPropagation()}>
+            <h3>从 Steam 历史导入服务器</h3>
+            <input
+              type="text"
+              className="modal-input"
+              placeholder="搜索服务器名或地址..."
+              value={historySearch}
+              onChange={(e) => setHistorySearch(e.target.value)}
+              autoFocus
+              spellCheck={false}
+            />
+            <div className="add-mods-list">
+              {(() => {
+                const q = historySearch.trim().toLowerCase();
+                const filtered = historyEntries.filter((h) => {
+                  if (!q) return true;
+                  const name = historyNames[h.address] || '';
+                  return h.address.toLowerCase().includes(q) || name.toLowerCase().includes(q);
+                });
+                if (filtered.length === 0) {
+                  return (
+                    <div className="add-mods-empty">
+                      {historyEntries.length === 0 ? '没有读到 Steam 历史' : '没有匹配的服务器'}
+                    </div>
+                  );
+                }
+                return filtered.map((h) => {
+                  const checked = selectedImport.has(h.address);
+                  const name = historyNames[h.address];
+                  return (
+                    <label
+                      key={h.address}
+                      className={`add-mods-item${checked ? ' add-mods-item--checked' : ''}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => handleToggleImportSelect(h.address)}
+                      />
+                      <span className="add-mods-item__name" title={name ? `${name} · ${h.address}` : h.address}>
+                        {name ? (
+                          <>
+                            <span className="add-mods-item__title">{name}</span>
+                            <span className="add-mods-item__addr">{h.address}</span>
+                          </>
+                        ) : (
+                          h.address
+                        )}
+                      </span>
+                      <span className="add-mods-item__tag">
+                        {new Date(h.last_played * 1000).toLocaleString('zh-CN', {
+                          month: 'numeric',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </label>
+                  );
+                });
+              })()}
+            </div>
+            <div className="modal-actions">
+              <button
+                className="modal-btn modal-btn-cancel"
+                disabled={importingHistory}
+                onClick={() => void handleClearServerHistory()}
+                style={{ marginRight: 'auto' }}
+              >
+                清空历史
+              </button>
+              <button
+                className="modal-btn modal-btn-cancel"
+                disabled={importingHistory}
+                onClick={() => {
+                  setShowImportModal(false);
+                  setSelectedImport(new Set());
+                }}
+              >
+                取消
+              </button>
+              <button
+                className="modal-btn modal-btn-primary"
+                disabled={importingHistory || selectedImport.size === 0}
+                onClick={() => void handleImportSelected()}
+              >
+                {importingHistory
+                  ? '导入中…'
+                  : `导入选中${selectedImport.size > 0 ? `（${selectedImport.size}）` : ''}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
