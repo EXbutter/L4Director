@@ -148,7 +148,7 @@ export function MixPanel({ onClose }: Props) {
           })}
           <label className="mix-panel__gap" title="只为现在没人替换的成员随机挑，已经启用的包一律不动">
             <input type="checkbox" checked={gapOnly} onChange={(e) => setGapOnly(e.target.checked)} />
-            只补缺口
+            只补空缺
           </label>
           <button
             className="mix-panel__reroll"
