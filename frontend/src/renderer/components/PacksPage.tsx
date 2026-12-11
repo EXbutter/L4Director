@@ -977,7 +977,6 @@ export function PacksPage() {
                     key={getStableModId(mod)}
                     className={`mod-card ${mod.is_workshop ? 'mod-card--workshop' : 'mod-card--custom'} ${mod.enabled ? 'mod-card--enabled' : 'mod-card--disabled'} ${hasConflicts ? 'mod-card--conflict' : ''}`}
                     onClick={() => handleToggleMod(mod.name)}
-                    title={mod.enabled ? '点击禁用该 Mod' : '点击启用该 Mod'}
                     style={{ cursor: 'pointer', '--card-i': Math.min(index, 16) } as CSSProperties}
                   >
                     {hasConflicts && (
@@ -1044,6 +1043,8 @@ export function PacksPage() {
                     </div>
                     <button 
                       className={`mod-card__remove ${hasConflicts ? 'mod-card__remove--conflict' : ''}`}
+                      type="button"
+                      aria-label={`从整合包移除 ${displayName}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         handleRemoveMod(mod.name);

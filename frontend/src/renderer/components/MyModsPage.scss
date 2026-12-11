@@ -2252,8 +2252,11 @@ body.order-dragging {
   background: rgba(239, 68, 68, 0.8);
 }
 
+// 冲突角标在网格模式下已移到左上角（见「媒体卡」区块的 .mod-card__conflict-icon），
+// 右上角的移除按钮不再需要为它让位。这里统一固定在 top:8px（与无冲突卡片一致），
+// 避免「有冲突 / 无冲突」两类卡片的移除键一高一低、看着不齐。
 .mod-card__remove--conflict {
-  top: 42px;
+  top: 8px;
 }
 
 /* ===== 媒体卡（网格模式）=====
