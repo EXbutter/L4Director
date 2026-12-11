@@ -13,6 +13,40 @@ import { computeInitialWindow, effectiveMinSize, type SavedBounds, type WorkArea
 let mainWindow: BrowserWindow | null = null;
 let backendProcess: ChildProcess | null = null;
 
+// 应用图标：打包后由 build.extraResources 复制到 resources/icon.ico；
+// 开发时直接用 frontend/resources/icon.ico。同时设置 AppUserModelID，
+// 让 Windows 任务栏把窗口归到本应用并显示该图标（开发模式也生效）。
+//
+// 开发态用独立的 ".dev" AUMID：Windows 会按 AUMID 缓存任务栏图标，之前用同一个
+// AUMID 跑过（还没设图标）会把 Electron 原子图标缓存下来，换 AUMID 即可绕开脏缓存，
+// 也避免开发窗口和正式安装版在任务栏里串在一起。
+const APP_USER_MODEL_ID = app.isPackaged ? 'com.l4d2.l4director' : 'com.l4d2.l4director.dev';
+app.setAppUserModelId(APP_USER_MODEL_ID);
+function getWindowIcon(): string | undefined {
+  const iconPath = app.isPackaged
+    ? path.join(process.resourcesPath, 'icon.ico')
+    : path.join(__dirname, '..', '..', 'resources', 'icon.ico');
+  return fs.existsSync(iconPath) ? iconPath : undefined;
+}
+
+// Windows 任务栏按钮的图标来自窗口的「App Details / Relaunch」属性，而不是单纯的
+// BrowserWindow.icon —— 只设 icon 时，开发模式（进程是 electron.exe）任务栏会退回
+// Electron 的原子图标。setAppDetails 明确声明 appId + 重启动图标，开发与打包都生效。
+function applyTaskbarIdentity(win: BrowserWindow): void {
+  if (process.platform !== 'win32') return;
+  const iconPath = getWindowIcon();
+  try {
+    win.setAppDetails({
+      appId: APP_USER_MODEL_ID,
+      ...(iconPath ? { appIconPath: iconPath, appIconIndex: 0 } : {}),
+      relaunchCommand: process.execPath,
+      relaunchDisplayName: 'L4Director',
+    });
+  } catch (err) {
+    console.warn('[Icon] setAppDetails 失败（任务栏图标可能保持默认）:', err);
+  }
+}
+
 // 开发模式开 CDP（127.0.0.1:9222）：核对布局/动效时可以直接读 DOM 的实时计算样式，
 // 不必靠截图猜坐标去点。只在未打包时生效 —— 安装版不会开放这个端口。
 // 用法：curl http://127.0.0.1:9222/json 拿 ws 地址，再走 Runtime.evaluate。
@@ -346,6 +380,7 @@ function createWindow() {
     transparent: false,
     backgroundColor: WINDOW_BG_COLORS[windowTheme],
     roundedCorners: true,
+    icon: getWindowIcon(),
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'preload.js'),
       contextIsolation: true,
@@ -356,6 +391,8 @@ function createWindow() {
     show: false,
   });
   markStartup('window-created');
+  // 声明任务栏身份与图标（Windows）：防止开发模式任务栏退回 Electron 原子图标
+  applyTaskbarIdentity(mainWindow);
 
   // 应用界面缩放：必须在 loadURL/loadFile 之前设置，首屏就按缩放后的像素渲染
   // （放在加载之后设置会看到一次「先小后大」的跳变）
@@ -961,6 +998,28 @@ async function startBackend() {
   const projectRoot = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..', '..', '..');
   const backendPath = path.join(projectRoot, 'backend', 'main.py');
   const backendDir = path.join(projectRoot, 'backend');
+
+  // 开发模式 + 编排脚本已统一启动后端：直接复用外部后端，不自己 spawn。
+  // 端口由环境变量透传（scripts/dev.mjs 先起后端再起 Electron，端口绝不漂移），
+  // 避免「Electron 自己 spawn 后端 + 端口漂移 + 渲染层 push 通知竞态」这一整串不稳定来源。
+  const devReuse = !app.isPackaged && process.env.L4DIRECTOR_DEV_REUSE_BACKEND === '1';
+  const devPort = Number(process.env.L4DIRECTOR_DEV_BACKEND_PORT);
+  if (devReuse && Number.isFinite(devPort) && devPort > 0) {
+    activeBackendPort = devPort;
+    const ready = await waitForBackend(`http://127.0.0.1:${devPort}/api/health`, 30000);
+    if (ready) {
+      console.log(`[Backend] Reusing dev backend on port ${devPort} (started by dev.mjs)`);
+      markStartup('backend-ready');
+      notifyBackendPort(devPort);
+    } else {
+      console.warn(`[Backend] Dev backend on port ${devPort} not ready yet, keep probing in background...`);
+      void keepProbingBackend(devPort, () => {
+        markStartup('backend-ready');
+        notifyBackendPort(devPort);
+      });
+    }
+    return;
+  }
 
   // 若 8288 上已经有一个“健康的 L4Director 后端”（例如 ld.ps1 已先行启动），直接复用，
   // 避免重复启动造成端口冲突。

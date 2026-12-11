@@ -26,7 +26,9 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8288',
+        // 开发模式后端端口由编排脚本透传（scripts/dev.mjs 先起后端再起 Vite），
+        // 避免端口漂移时代理仍指向写死的 8288 导致连不上后端。
+        target: `http://127.0.0.1:${process.env.L4DIRECTOR_DEV_BACKEND_PORT || '8288'}`,
         changeOrigin: true,
       },
     },

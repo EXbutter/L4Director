@@ -6,7 +6,8 @@
   "author": "EXbutter",
   "main": "dist/main/main.js",
   "scripts": {
-    "dev": "concurrently \"npm run dev:renderer\" \"npm run dev:main\"",
+    "dev": "node ../scripts/dev.mjs",
+    "dev:backend": "node ../scripts/dev.mjs --backend-only",
     "dev:renderer": "vite",
     "dev:main": "wait-on http://localhost:5173 && electron .",
     "build:renderer": "tsc && vite build",
@@ -49,9 +50,14 @@
           "!venv/**",
           "!**/get-pip.py"
         ]
+      },
+      {
+        "from": "resources/icon.ico",
+        "to": "icon.ico"
       }
     ],
     "win": {
+      "icon": "resources/icon.ico",
       "target": [
         {
           "target": "nsis",
@@ -61,7 +67,7 @@
         }
       ],
       "verifyUpdateCodeSignature": false,
-      "signAndEditExecutable": false
+      "signAndEditExecutable": true
     },
     "publish": [
       {

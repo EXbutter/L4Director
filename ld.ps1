@@ -68,57 +68,21 @@ switch ($command.ToLower()) {
         Write-Host "========================================"
         Write-Host ""
 
-        # 清理上次残留的本项目进程（项目自带的 Electron / Python），
-        # 以及占用 5173 的残留 Vite（按端口精确结束，不误伤其它 node 程序）
-        $killed = Stop-ProjectProcesses
-        if ($killed -gt 0) { Write-Host "[准备] 已清理上次残留进程: $killed 个" }
-        if (Stop-StaleViteOn5173) { Write-Host "[准备] 已结束占用 5173 的残留 Vite(node)" }
-        Start-Sleep -Milliseconds 400
-
-        # 5173 被别的程序占用时 Vite 会启动失败，而 Electron 会连上旧/坏的 dev server 导致白屏
-        if (Test-Port5173Busy) {
-            Write-Host "[警告] 端口 5173 仍被占用，Vite 将无法启动（Electron 可能连上旧页面）。" -ForegroundColor Yellow
-            Write-Host "       可执行:  netstat -ano | findstr :5173   找到 PID 后结束它" -ForegroundColor Yellow
-            Read-Host "        按回车继续 / Ctrl+C 取消"
-        }
-
-        # 后端由 Electron 主进程在加载页面的同时并行启动（不再串行等待后端就绪）
-        Write-Host "[1/1] Starting Electron + Vite frontend (backend starts in parallel)..."
-        Write-Host ""
-        Write-Host "--------------------------------------------------"
-        Write-Host "  Backend:  http://localhost:8288"
-        Write-Host "  Frontend: http://localhost:5173"
-        Write-Host "  Press Ctrl+C to stop everything"
-        Write-Host "--------------------------------------------------"
-        Write-Host ""
-
-        Set-Location (Join-Path $rootDir "frontend")
-
-        try {
-            npm run dev
-        } finally {
-            Write-Host ""
-            Write-Host "Shutting down all services..."
-            Set-Location $rootDir
-            $killed = Stop-ProjectProcesses
-            if ($killed -gt 0) { Write-Host "已结束本项目进程: $killed 个" }
-            if (Stop-StaleViteOn5173) { Write-Host "已结束残留 Vite(node)" }
-            Write-Host "All services stopped. Goodbye!"
-            Write-Host ""
-        }
+        # 统一交给 scripts/dev.mjs 编排：清残留 → 起后端 → 起 Vite → 起 Electron，
+        # 三色日志台 + 完整收尾，解决之前 concurrently+wait-on 的连接不稳定 / 白屏 / 崩溃。
+        node (Join-Path $rootDir "scripts\dev.mjs")
+        exit $LASTEXITCODE
+    }
+    "dev" {
+        Set-Location $rootDir
+        node (Join-Path $rootDir "scripts\dev.mjs")
+        exit $LASTEXITCODE
     }
     "backend" {
         Set-Location $rootDir
-        Write-Host "[1/2] Starting Python backend (port 8288)..."
-        $psi = New-Object System.Diagnostics.ProcessStartInfo
-        $psi.FileName = "python"
-        $psi.Arguments = "main.py"
-        $psi.WorkingDirectory = Join-Path $rootDir "backend"
-        $psi.UseShellExecute = $true
-        $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Minimized
-        $psi.CreateNoWindow = $false
-        $backendProcess = [System.Diagnostics.Process]::Start($psi)
-        Write-Host "Backend started"
+        Write-Host "[1/2] Starting Python backend only (Ctrl+C to stop)..."
+        node (Join-Path $rootDir "scripts\dev.mjs") --backend-only
+        exit $LASTEXITCODE
     }
     default {
         Write-Host "========================================"
@@ -127,6 +91,7 @@ switch ($command.ToLower()) {
         Write-Host ""
         Write-Host "Usage:"
         Write-Host "  .\ld run      - Start full project, press Ctrl+C to stop"
+        Write-Host "  .\ld dev      - Same as run"
         Write-Host "  .\ld backend  - Start backend only"
         Write-Host "  .\ld help     - Show this help"
         Write-Host ""
