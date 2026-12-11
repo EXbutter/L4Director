@@ -912,6 +912,80 @@ def item_detail(wid: str, addons_path: Optional[str] = None) -> dict:
     return data
 
 
+def workshop_dependents(target_wid: str, candidate_wids: list[str]) -> list[dict]:
+    """工坊反向依赖：在 `candidate_wids` 里找出 children 含 `target_wid` 的 Mod。
+
+    用于「被依赖」视图补上工坊 children 关系（不只自定义依赖）：
+    例如 xdr 的 children 含 xdReanimsBase，则 xdReanimsBase 的「被依赖」应显示 xdr。
+
+    需要 Steam API Key（GetDetails 的 includechildren 只有带 key 才有）。
+    没 key 或查询失败返回空列表——「被依赖」不强依赖工坊数据，空也不报错。
+    """
+    target = str(target_wid or '').strip()
+    if not target.isdigit():
+        return []
+    cids = [str(c).strip() for c in (candidate_wids or []) if str(c).strip().isdigit()]
+    cids = list(dict.fromkeys(cids))
+    if not cids or not get_api_key():
+        return []
+
+    # 一次 GetDetails 批量取 candidates，带 children；只用缓存 8 分钟内的结果。
+    # 候选可能很多（用户装了上百个工坊 Mod），分块查，避免单请求 id 过多被接口截断。
+    ck = 'ws_dependents:' + ','.join(sorted(cids))
+    cached = _cache_get(ck)
+    if cached is not None:
+        raw_list = cached
+    else:
+        def _fetch_chunk(chunk: list[str]) -> list[dict]:
+            params = {
+                'key': get_api_key(),
+                'itemcount': str(len(chunk)),
+                'includechildren': 'true',
+            }
+            for i, c in enumerate(chunk):
+                params[f'publishedfileids[{i}]'] = c
+            for host in API_ENDPOINTS:
+                try:
+                    data = _http_get_json(host, DETAILS_PATH, params, timeout=15)
+                    details = (data.get('response') or {}).get('publishedfiledetails') or []
+                    if details:
+                        return details
+                except urllib.error.HTTPError as e:
+                    if e.code in (401, 403):
+                        break
+                except Exception:
+                    continue
+            return []
+
+        def _fetch() -> list[dict]:
+            out: list[dict] = []
+            for i in range(0, len(cids), 50):
+                out.extend(_fetch_chunk(cids[i:i + 50]))
+            return out
+
+        timed_out, result = _run_off_main(_fetch, BROWSE_TIMEOUT)
+        if timed_out or isinstance(result, Exception) or not result:
+            return []
+        raw_list = result
+        _cache_put(ck, raw_list)
+
+    out = []
+    for raw in raw_list:
+        if not isinstance(raw, dict):
+            continue
+        # 目标自身不该出现在「依赖它」里（自依赖是病态数据，直接跳过）
+        if str(raw.get('publishedfileid') or '') == target:
+            continue
+        kids = raw.get('children') or []
+        if any(isinstance(k, dict) and str(k.get('publishedfileid')) == target for k in kids):
+            out.append({
+                'id': str(raw.get('publishedfileid') or ''),
+                'title': (raw.get('title') or '').strip(),
+                'preview_url': raw.get('preview_url') or '',
+            })
+    return out
+
+
 def verify_key(key: str) -> dict:
     """拿 1 条试 QueryFiles，返回可用性 + 实测耗时。"""
     key = (key or '').strip()

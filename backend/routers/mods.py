@@ -82,6 +82,43 @@ def _slim_mod_payload(mod) -> dict:
     return data
 
 
+def _find_scanned_mod(mod_name: str):
+    """按名称在扫描结果里找一个 ModInfo；找不到返回 None。"""
+    try:
+        for m in app_state.scanner.scan_mods():
+            if m.name == mod_name:
+                return m
+    except Exception:
+        pass
+    return None
+
+
+def _mod_title(mod_name: str) -> str:
+    """展示名口径，与前端 getModTitle 一致：用户改名 → vpk_title → display_name → name。"""
+    override = get_mod_display_name(mod_name)
+    if override:
+        return override
+    m = _find_scanned_mod(mod_name)
+    if m:
+        return m.vpk_title or m.display_name or m.name
+    return mod_name
+
+
+def _mod_aliases(mod_name: str) -> set[str]:
+    """一个 Mod 的所有等价写法（用于匹配自定义依赖里的名字）。"""
+    aliases = {mod_name}
+    override = get_mod_display_name(mod_name)
+    if override:
+        aliases.add(override)
+    m = _find_scanned_mod(mod_name)
+    if m:
+        if m.display_name:
+            aliases.add(m.display_name)
+        if m.vpk_title:
+            aliases.add(m.vpk_title)
+    return aliases
+
+
 @router.get("/api/mods")
 def list_mods():
     """获取所有 Mod 列表（冲突明细瘦身 + 冲突提示按需加载）。"""
@@ -566,17 +603,92 @@ def get_mod_dependencies_api(mod_name: str):
 
 
 @router.get("/api/mods/{mod_name}/dependents")
-def get_mod_dependents_api(mod_name: str, aliases: Optional[str] = None):
+def get_mod_dependents_api(mod_name: str, aliases: Optional[str] = None, workshop_id: Optional[str] = None):
     """反向依赖：哪些 Mod 在自定义依赖里声明了当前这个 Mod。
 
     `aliases` 查询参数传等价写法（display_name / vpk_title），逗号分隔。
+    `workshop_id` 可选：给了就同时查工坊 children 反向依赖（谁依赖了这个工坊 ID），
+    与自定义依赖结果合并。
     """
     from urllib.parse import unquote
     mod_name = unquote(mod_name)
     alias_list = []
     if aliases:
         alias_list = [unquote(a).strip() for a in aliases.split(',') if a.strip()]
-    return {"dependents": get_mod_dependents(mod_name, alias_list)}
+    # 「手动加的被依赖」在 data_store 里存的是 _mod_title()，其优先用用户改名；
+    # 前端拼的别名只有 name / display_name / vpk_title，缺用户改名会导致刚加的记录查不到。
+    # 这里在服务端补上用户改名，保证「加了就能看到、能删」。
+    override = get_mod_display_name(mod_name)
+    if override and override.strip() and override not in alias_list:
+        alias_list.append(override)
+    custom = get_mod_dependents(mod_name, alias_list)
+
+    workshop: list[dict] = []
+    wid = (workshop_id or '').strip()
+    if wid:
+        try:
+            from services import workshop_browse as wb
+            mods = app_state.scanner.scan_mods()
+            # 传全部工坊 ID（含目标自身）：workshop_dependents 内部按「children 含目标」过滤，
+            # 目标自身的条目不会被选中；这样缓存 key 与目标无关，任意 Mod 打开抽屉都复用
+            # 同一份「已装工坊 children 明细」，而不是每次换目标就全量重查一遍。
+            candidates = [m.workshop_id for m in mods if m.workshop_id]
+            workshop = wb.workshop_dependents(wid, candidates)
+        except Exception as e:
+            # 工坊反查失败不影响自定义依赖结果，静默降级
+            print(f"[Dependents] workshop dependents lookup failed: {e}")
+
+    # 合并：自定义依赖返回的是 Mod 名（字符串），工坊返回 {id,title}。
+    # 前端需要把工坊 id 映射回本地 Mod 名来显示，这里统一成「字符串列表 + 附带映射」。
+    workshop_ids = [w['id'] for w in workshop]
+    return {
+        "dependents": custom,
+        "workshop_dependents": workshop,
+        "workshop_ids": workshop_ids,
+    }
+
+
+@router.post("/api/mods/{mod_name}/dependents")
+def add_mod_dependent_api(mod_name: str, data: dict):
+    """手动加一条「自定义被依赖」：让 owner 这个 Mod 依赖当前 Mod。
+
+    body: ``{"owner": "<依赖方的 Mod 名>"}``。会在 owner 的自定义依赖里补上当前 Mod。
+    """
+    from urllib.parse import unquote
+    mod_name = unquote(mod_name)
+    owner = unquote(str((data or {}).get("owner") or "").strip())
+    if not owner:
+        raise HTTPException(status_code=400, detail="缺少 owner（依赖方的 Mod 名）")
+    if owner == mod_name:
+        raise HTTPException(status_code=400, detail="一个 Mod 不能依赖它自己")
+    if _find_scanned_mod(owner) is None:
+        raise HTTPException(status_code=404, detail=f"找不到 Mod：{owner}")
+
+    aliases = _mod_aliases(mod_name)
+    deps = get_mod_dependencies(owner)
+    # 已经依赖了（任意别名写法）就不重复加
+    if any(str(d).strip() in aliases for d in deps):
+        return {"ok": True, "owner": owner, "dependencies": deps, "unchanged": True}
+    saved = set_mod_dependencies(owner, deps + [_mod_title(mod_name)])
+    return {"ok": True, "owner": owner, "dependencies": saved}
+
+
+@router.delete("/api/mods/{mod_name}/dependents")
+def remove_mod_dependent_api(mod_name: str, owner: str):
+    """删除一条「自定义被依赖」：把 owner 对当前 Mod 的依赖去掉。
+
+    query: ``owner=<依赖方 Mod 名>``。只移除能匹配到当前 Mod（任意别名）的那条。
+    """
+    from urllib.parse import unquote
+    mod_name = unquote(mod_name)
+    owner = unquote(owner or "").strip()
+    if not owner:
+        raise HTTPException(status_code=400, detail="缺少 owner")
+    aliases = _mod_aliases(mod_name)
+    deps = get_mod_dependencies(owner)
+    kept = [d for d in deps if str(d).strip() not in aliases]
+    saved = set_mod_dependencies(owner, kept)
+    return {"ok": True, "owner": owner, "dependencies": saved}
 
 
 @router.post("/api/mods/{mod_name}/dependencies")
