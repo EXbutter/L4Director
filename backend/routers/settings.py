@@ -1,4 +1,4 @@
-"""设置域路由：addons 路径、Steam API Key。"""
+"""设置域路由：addons 路径、Steam API Key、启动参数。"""
 
 import os
 from pathlib import Path
@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 
 import app_state
 from app_state import wb, wsu
+from services.data_store import get_launch_options, set_launch_options
 
 router = APIRouter()
 
@@ -16,6 +17,7 @@ def get_settings():
     """获取当前设置"""
     return {
         "addons_path": app_state.scanner.get_addons_path(),
+        "launch_options": get_launch_options(),
     }
 
 
@@ -74,6 +76,17 @@ def auto_detect_path():
         status_code=404,
         detail="没找到《求生之路 2》的 addons 目录，请在下面手动选择一次",
     )
+
+
+@router.post("/api/settings/launch-options")
+def set_launch_options_route(payload: dict):
+    """保存 L4D2 启动参数（空串 = 恢复默认）。"""
+    options = str((payload or {}).get("options") or "")
+    # 长度上限，防止手滑贴进去一大段
+    if len(options) > 2048:
+        raise HTTPException(status_code=400, detail="启动参数过长（最多 2048 字符）")
+    set_launch_options(options)
+    return {"status": "ok", "launch_options": get_launch_options()}
 
 
 @router.get("/api/settings/steam-key")

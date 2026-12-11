@@ -85,6 +85,9 @@ class AppSettings:
     addonlist_backup_enabled: bool = True
     addonlist_backup_interval_min: int = 30
     addonlist_backup_limit: int = 20
+    # 用户自定义的 L4D2 启动参数（空格分隔的原文），加在 -insecure 之后原样传给游戏。
+    # 空串 = 用默认启动；只加键，不影响既有 data.json 结构。
+    launch_options: str = ""
 
 
 @dataclass
@@ -1076,6 +1079,16 @@ def get_settings() -> AppSettings:
         raw = raw if isinstance(raw, dict) else {}
         known = {f.name for f in fields(AppSettings)}
         return AppSettings(**{k: v for k, v in raw.items() if k in known})
+
+
+def get_launch_options() -> str:
+    """用户自定义的 L4D2 启动参数原文（空串 = 用默认）。"""
+    return str(get_setting('launch_options') or '')
+
+
+def set_launch_options(options: str) -> None:
+    """保存用户自定义的 L4D2 启动参数（去掉首尾空白）。"""
+    set_setting('launch_options', (options or '').strip())
 
 
 # ===== Scan Manifest API =====

@@ -200,3 +200,19 @@ def test_未知设置键不会让_read_settings_抛错(ds):
     settings = ds.get_settings()
     assert settings.theme == 'light'
     assert not hasattr(settings, 'test_key')
+
+
+def test_启动参数读写(ds):
+    # 默认空串
+    assert ds.get_launch_options() == ''
+
+    # 保存 + 去掉首尾空白
+    ds.set_launch_options('  -novid -windowed  ')
+    assert ds.get_launch_options() == '-novid -windowed'
+
+    # 通过 get_settings 也能读回来（AppSettings 已含该字段）
+    assert ds.get_settings().launch_options == '-novid -windowed'
+
+    # 清空
+    ds.set_launch_options('')
+    assert ds.get_launch_options() == ''

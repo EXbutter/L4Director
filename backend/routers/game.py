@@ -1,10 +1,12 @@
 """游戏域路由：进程状态查询（含退出后重新应用设置）与启动。"""
+import shlex
 import subprocess
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 
 import app_state
+from services.data_store import get_launch_options
 from services.game_process import (
     is_cache_fresh,
     query_status,
@@ -62,6 +64,13 @@ def launch_game_with_args(extra: list[str] | None = None) -> dict:
             extra_args.append("-insecure")
     except Exception:
         pass
+
+    # 用户自定义启动参数（「设置 → 启动参数」），加在 -insecure 之后
+    try:
+        extra_args.extend(shlex.split(get_launch_options(), posix=True))
+    except Exception as e:
+        print(f"[Launch] Failed to parse launch options: {e}")
+
     extra_args.extend(extra or [])
 
     # 方法1：通过 Steam 协议启动（-applaunch 之后的参数会原样传给游戏）

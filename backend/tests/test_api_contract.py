@@ -8,6 +8,8 @@
 （见 tests/README 或 TESTING.md）。
 """
 import json
+import os
+import time
 from pathlib import Path
 
 import pytest
@@ -170,6 +172,24 @@ def test_设置_addons_路径会回报_vpk_数量(client, addons_dir, make_mod, 
     assert client.get('/api/settings').json()['addons_path'] == str(addons_dir)
 
 
+def test_启动参数保存与读取(client):
+    # 默认空
+    assert client.get('/api/settings').json()['launch_options'] == ''
+
+    # 保存
+    res = client.post('/api/settings/launch-options', json={'options': ' -novid -windowed '})
+    assert res.status_code == 200
+    assert res.json()['launch_options'] == '-novid -windowed'
+    assert client.get('/api/settings').json()['launch_options'] == '-novid -windowed'
+
+    # 清空
+    res = client.post('/api/settings/launch-options', json={'options': ''})
+    assert res.json()['launch_options'] == ''
+
+    # 过长拒绝
+    assert client.post('/api/settings/launch-options', json={'options': 'x' * 3000}).status_code == 400
+
+
 def test_自定义标签的增删(client):
     res = client.post('/api/custom-tags', json={'name': '待测试'})
     assert res.status_code == 200
@@ -326,13 +346,17 @@ def test_官方基准解析失败也按_mtime_缓存(client, addons_dir, monkeyp
 
     assert len(calls) == 1, f'解析失败被重试 {len(calls)} 次，应该按 mtime 记住失败'
 
-    # pak 被修好（mtime 变了）→ 立刻恢复可用，不会一直卡在失败状态
+    # pak 被修好（mtime 变了）→ 立刻恢复可用，不会一直卡在失败状态。
+    # Windows 上 NTFS mtime 精度是 100ns 量级但写入可能落在同一时钟 tick：
+    # 用 os.utime 显式把 mtime 拨到「上一秒」，确保缓存键一定变（否则会偶发 flaky）。
     from support import vpkbuild
 
     vpkbuild.write_vpk(
         pak,
         {'materials/models/weapons/w_rifle.vmt': b'official-vmt'},
     )
+    stale = time.time() - 1.0
+    os.utime(pak, (stale, stale))
     baseline = client.get('/api/status').json()['official_baseline']
     assert baseline['available'] is True
     assert baseline['entries'] == 1
