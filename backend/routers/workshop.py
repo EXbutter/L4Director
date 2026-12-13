@@ -114,11 +114,20 @@ def workshop_browse(
         "excluded_tags": split(excluded),
     }
     try:
-        return wb().browse(filters, page, app_state.scanner.get_addons_path())
+        result = wb().browse(filters, page, app_state.scanner.get_addons_path())
     except wb().WorkshopError as e:
         # 400 + 一句能照做的话：前端直接把 detail 显示在列表位置，不弹裸异常
         # redact 是最后一道闸：错误文本里绝不允许出现完整 key
         raise HTTPException(status_code=400, detail=wb().redact(str(e)))
+
+    # 后台预热首屏封面（不阻塞本次响应）：慢网络下让卡片稍后能直接命中磁盘缓存，
+    # 而不是每次请求都卡在 8 秒超时上、整页显示「暂无封面」。
+    try:
+        from routers import download as _download_router
+        _download_router.warm_workshop_thumbs(result.get("items") or [])
+    except Exception:
+        pass
+    return result
 
 
 @router.get("/api/workshop/item/{wid}")

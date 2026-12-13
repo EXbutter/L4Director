@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import os
 import re
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -44,7 +45,7 @@ _DL_THUMB_DIR = _CACHE_DIR / "dl_thumbs"
 # 这里把「抓封面」这一最慢、最不可控的步骤单独丢到专用线程池里执行，
 # 让它永远抢不到本地封面的线程；专用池再配一个硬超时，拿不到就放弃，
 # 既不无限挂起，也不无限开线程。
-_THUMB_FETCH_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="ws-thumb")
+_THUMB_FETCH_POOL = ThreadPoolExecutor(max_workers=10, thread_name_prefix="ws-thumb")
 _THUMB_FETCH_TIMEOUT = 8.0
 
 
@@ -258,3 +259,74 @@ async def download_thumbnail(wid: str, url: Optional[str] = None,
             pass
     _prune_thumb_cache()
     return Response(content=data, media_type=image_mime_from_bytes(data), headers=cache_headers)
+
+
+# ===== 工坊封面后台预热 =====
+#
+# 为什么要有这一层：卡片请求封面时，`download_thumbnail` 只有 8 秒预算，
+# 慢网络下单张原图/大图抓不完就 404，前端随即落到「暂无封面」—— 而一张张
+# 补抓又都卡在同样 8 秒上，页面就一整片「暂无封面」。
+#
+# 所以在 `browse` 拿到列表后，**先在后台**用更多并发、更长预算把首屏那几十张
+# 的缩放图抓进磁盘缓存；卡片稍后请求时直接命中缓存。它与前台请求解耦，前台
+# 请求永远快速返回（缓存命中或立即失败），不会被慢抓图拖住整页。
+_WARM_SIZE = (360, 226)          # 与工坊卡片请求的尺寸保持一致，命中同一份缓存
+_WARM_LIMIT = 40                 # 只预热首屏附近，避免一次把整页都抓了
+_WARM_DEADLINE = 25.0            # 后台可以多等一会儿（不占前台线程）
+_WARM_POOL = ThreadPoolExecutor(max_workers=6, thread_name_prefix="ws-thumb-warm")
+_WARM_INFLIGHT: set[str] = set()
+_WARM_LOCK = threading.Lock()
+
+
+def _warm_one(wid: str, url: str, w: int, h: int) -> None:
+    key = _thumb_cache_name(wid, url, w, h)
+    try:
+        dst = _DL_THUMB_DIR / key
+        if dst.is_file() and dst.stat().st_size > 512:
+            return
+        data = download_fetch_bytes(_preview_variant_url(url, w, h), deadline=_WARM_DEADLINE)
+        if not data or len(data) < 512:
+            return
+        if len(data) <= _THUMB_CACHE_MAX_FILE:
+            _DL_THUMB_DIR.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(data)
+            _prune_thumb_cache()
+    except Exception:
+        pass
+    finally:
+        with _WARM_LOCK:
+            _WARM_INFLIGHT.discard(key)
+
+
+def warm_workshop_thumbs(items) -> int:
+    """给一页工坊列表预热封面（异步、去重、只抓首屏一部分）。返回入队数量。"""
+    if not items:
+        return 0
+    w, h = _WARM_SIZE
+    queued = 0
+    for it in list(items)[:_WARM_LIMIT]:
+        # 已有较多预热在进行时先不再堆，避免快速切筛选把队列越积越长
+        with _WARM_LOCK:
+            if len(_WARM_INFLIGHT) >= 80:
+                break
+        try:
+            wid = str(it.get("id") or "")
+            url = it.get("preview_url") or ""
+        except Exception:
+            continue
+        if not wid or not url:
+            continue
+        try:
+            key = _thumb_cache_name(wid, url, w, h)
+            dst = _DL_THUMB_DIR / key
+            if dst.is_file() and dst.stat().st_size > 512:
+                continue
+            with _WARM_LOCK:
+                if key in _WARM_INFLIGHT:
+                    continue
+                _WARM_INFLIGHT.add(key)
+            _WARM_POOL.submit(_warm_one, wid, url, w, h)
+            queued += 1
+        except Exception:
+            continue
+    return queued

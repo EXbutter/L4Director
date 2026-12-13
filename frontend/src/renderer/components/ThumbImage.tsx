@@ -143,17 +143,38 @@ export function ThumbImage({
     setAnimUnavailable(false);
     setPainted(false);
 
-    getPreparedThumbnail(src, maxWidth, maxHeight, priority)
-      .then((prepared) => {
+    // 工坊封面走 Steam CDN，首次常因慢/抖动 404；后端会后台预热进磁盘缓存。
+    // 这里隔几秒重试几次（换一个 `_r` 参数绕开浏览器对失败响应的缓存），
+    // 预热完成后重试就能命中缓存，不再一直停在「暂无封面」。
+    // 本地 Mod 封面读磁盘、基本不会失败，保持「只试一次」的原行为。
+    const isWorkshop = src.includes('/api/download/thumbnail');
+    const delays = isWorkshop ? [0, 2500, 6000, 12000] : [0];
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const withRetry = (raw: string, i: number) =>
+      raw + (raw.includes('?') ? '&' : '?') + `_r=${i}`;
+
+    (async () => {
+      for (let i = 0; i < delays.length; i++) {
+        if (delays[i]) await sleep(delays[i]);
         if (cancelled) return;
-        // prepared 为 null 表示原图本身就够小且是静态图，直接用原地址
-        setDisplaySrc(prepared ? prepared.url : src);
-        setAnimated(Boolean(prepared?.animated));
-      })
-      .catch(() => {
-        // 转码失败：回退原图，加载错误交给 <img> 的 onError
-        if (!cancelled) setDisplaySrc(src);
-      });
+        const target = i === 0 ? src : withRetry(src, i);
+        try {
+          // prepared 为 null 表示原图本身就够小且是静态图，直接用原地址
+          const prepared = await getPreparedThumbnail(target, maxWidth, maxHeight, priority);
+          if (cancelled) return;
+          setDisplaySrc(prepared ? prepared.url : target);
+          setAnimated(Boolean(prepared?.animated));
+          return;
+        } catch {
+          // 继续下一次重试
+        }
+      }
+      // 所有重试都失败：工坊封面交给父组件显示占位图；本地封面回退原图由 <img> 兜底
+      if (!cancelled) {
+        if (isWorkshop) setFailed(true);
+        else setDisplaySrc(src);
+      }
+    })();
 
     return () => {
       cancelled = true;
