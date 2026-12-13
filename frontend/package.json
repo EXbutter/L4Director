@@ -34,6 +34,7 @@
       "output": "out"
     },
     "artifactName": "L4Director-Setup-${version}.${ext}",
+    "afterPack": "../scripts/after-pack-icon.cjs",
     "files": [
       "dist/**/*",
       "package.json"

@@ -82,9 +82,11 @@ export function TitleBar() {
     <div className="titlebar">
       <div className="titlebar-drag">
         <div className="titlebar-title">
-          {/* 应用图标：读取打包时放进 resources 的 icon.svg（开发时读 frontend/resources/icon.svg），
-              没有就退化成一个小圆点占位，不会报错。 */}
-          <img className="titlebar-icon" src="/icon.svg" alt="" />
+          {/* 应用图标：读取打包时放进 resources 的 icon.svg（开发时读 frontend/resources/icon.svg）。
+              必须用相对路径 `./icon.svg`：打包后页面是 file:// 加载的，绝对路径 `/icon.svg`
+              会被解析到盘符根目录（如 file:///C:/icon.svg）而 404，导致打包版标题栏图标缺失。
+              resources/ 已配为 Vite 的 publicDir，会原样拷到 dist/renderer/icon.svg。 */}
+          <img className="titlebar-icon" src="./icon.svg" alt="" />
           {/* 字标是画出来的 path，不是文字：两段不同字号并排时，字体自带的字面留白
               会让 D 的右边和 i 的左边贴在一起（上一版就是这样重叠的），转成 path
               后间距硬编码，任何机器上都不会变。生成脚本见 BrandLogo.tsx 顶部注释。 */}
