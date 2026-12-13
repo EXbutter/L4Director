@@ -29,6 +29,11 @@ import urllib.request
 from collections import deque
 from typing import Optional
 
+try:
+    from services.data_store import get_setting
+except Exception:  # 独立脚本 / 测试环境无 services 包时降级
+    get_setting = lambda key, default=None: default
+
 APPID = 550                     # Left 4 Dead 2
 SEG = 1 << 20                   # 每段 1MB
 DEFAULT_THREADS = 24            # 实测 24 路吞吐最好；再高反而下降
@@ -227,16 +232,29 @@ _PROXY_CACHE = {"at": 0.0, "url": None}
 
 
 def system_proxy_url(ttl: float = 5.0):
-    """返回系统 HTTP(S) 代理地址（如 http://127.0.0.1:7890），没有则 None。"""
+    """返回当前生效的代理地址，优先级：用户手动代理 > 系统代理 > 环境变量。
+
+    手动代理 = 设置页里填的「网络代理」，存在 data.json（settings.network_proxy），
+    有它就不再读系统代理（加速器切来切去也不会覆盖用户的选择）。
+    系统代理 = 加速器的“系统代理”模式（WinINET 注册表），环境变量兜底。
+    """
     now = time.time()
     if now - _PROXY_CACHE["at"] < ttl:
         return _PROXY_CACHE["url"]
+
+    manual = str(get_setting("network_proxy", "") or "").strip()
+    if manual and manual.lower() != "auto":
+        url = manual if "://" in manual else "http://" + manual
+        _PROXY_CACHE.update(at=now, url=url)
+        return url
+
     url = None
-    for k in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
-        v = os.environ.get(k)
-        if v:
-            url = v.strip()
-            break
+    if manual.lower() != "auto":
+        for k in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
+            v = os.environ.get(k)
+            if v:
+                url = v.strip()
+                break
     if not url:
         try:
             import winreg

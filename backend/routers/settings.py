@@ -8,7 +8,12 @@ from fastapi import APIRouter, HTTPException
 
 import app_state
 from app_state import wb, wsu
-from services.data_store import get_launch_options, set_launch_options
+from services.data_store import (
+    get_launch_options,
+    set_launch_options,
+    get_setting,
+    set_setting,
+)
 
 router = APIRouter()
 
@@ -18,7 +23,32 @@ def get_settings():
     return {
         "addons_path": app_state.scanner.get_addons_path(),
         "launch_options": get_launch_options(),
+        "network_proxy": str(get_setting("network_proxy", "") or ""),
     }
+
+
+@router.get("/api/settings/network-proxy")
+def get_network_proxy():
+    """读当前网络代理设置（auto = 跟随系统/加速器，空 = 直连）。"""
+    from services.workshop_downloader import clear_proxy_cache, system_proxy_url
+    return {
+        "network_proxy": str(get_setting("network_proxy", "") or ""),
+        "effective": system_proxy_url(),
+    }
+
+
+@router.post("/api/settings/network-proxy")
+def set_network_proxy(payload: dict):
+    """保存网络代理（auto = 跟随系统代理，空 = 直连，否则为 http(s)://host:port）。"""
+    from services.workshop_downloader import clear_proxy_cache
+    value = str((payload or {}).get("network_proxy") or "").strip()
+    if len(value) > 512:
+        raise HTTPException(status_code=400, detail="代理地址过长（最多 512 字符）")
+    if value and value.lower() != "auto" and "://" not in value:
+        value = "http://" + value
+    set_setting("network_proxy", value)
+    clear_proxy_cache()
+    return {"status": "ok", "network_proxy": value}
 
 
 def _count_vpks(addons_dir: Path) -> int:

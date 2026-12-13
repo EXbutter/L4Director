@@ -71,6 +71,8 @@ export function SettingsPage() {
     autoDetectPath,
     launchOptions,
     setLaunchOptions,
+    networkProxy,
+    setNetworkProxy,
     fetchSettings,
     fetchStatus,
     refreshAll,
@@ -104,6 +106,8 @@ export function SettingsPage() {
     autoDetectPath: s.autoDetectPath,
     launchOptions: s.launchOptions,
     setLaunchOptions: s.setLaunchOptions,
+    networkProxy: s.networkProxy,
+    setNetworkProxy: s.setNetworkProxy,
     fetchSettings: s.fetchSettings,
     fetchStatus: s.fetchStatus,
     refreshAll: s.refreshAll,
@@ -142,6 +146,8 @@ export function SettingsPage() {
   const [inputPath, setInputPath] = useState(addonsPath || '');
   const [launchOptionsInput, setLaunchOptionsInput] = useState(launchOptions);
   const [launchOptionsSaving, setLaunchOptionsSaving] = useState(false);
+  const [networkProxyInput, setNetworkProxyInput] = useState(networkProxy);
+  const [networkProxySaving, setNetworkProxySaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [bgProcessing, setBgProcessing] = useState(false);
   // 「禁用动图」开关（性能分区）：偏好存在 localStorage 里（见 utils/animationPreference.ts），
@@ -424,6 +430,10 @@ export function SettingsPage() {
     setLaunchOptionsInput(launchOptions);
   }, [launchOptions]);
 
+  useEffect(() => {
+    setNetworkProxyInput(networkProxy);
+  }, [networkProxy]);
+
   const handleSaveLaunchOptions = async () => {
     if (launchOptionsSaving) return;
     setLaunchOptionsSaving(true);
@@ -432,6 +442,17 @@ export function SettingsPage() {
       if (ok) showToast('启动参数已保存', 'success');
     } finally {
       setLaunchOptionsSaving(false);
+    }
+  };
+
+  const handleSaveNetworkProxy = async () => {
+    if (networkProxySaving) return;
+    setNetworkProxySaving(true);
+    try {
+      const ok = await setNetworkProxy(networkProxyInput.trim());
+      if (ok) showToast('网络代理已保存', 'success');
+    } finally {
+      setNetworkProxySaving(false);
     }
   };
 
@@ -611,6 +632,40 @@ export function SettingsPage() {
                 )}
               </p>
             )}
+          </div>
+        </div>
+
+        {/* 网络代理 Section */}
+        <div className="content-section" style={{ marginBottom: 14 }}>
+          <div className="section-header">
+            <h2>网络代理</h2>
+          </div>
+          <div className="settings-group">
+            <p className="settings-desc">
+              工坊下载、封面抓取走这条代理，让开了 Steam 加速器（系统代理模式）时也能被加速。
+              填 <code>auto</code> = 跟随系统代理；留空 = 直连 CDN。
+            </p>
+            <div className="settings-path-row">
+              <input
+                type="text"
+                className="settings-path-input"
+                placeholder="例如: auto 或 http://127.0.0.1:7890"
+                value={networkProxyInput}
+                onChange={(e) => setNetworkProxyInput(e.target.value)}
+                spellCheck={false}
+              />
+              <button
+                className="settings-btn settings-btn--primary"
+                onClick={() => void handleSaveNetworkProxy()}
+                disabled={networkProxySaving}
+              >
+                {networkProxySaving ? '保存中…' : '保存'}
+              </button>
+            </div>
+            <p className="settings-hint" style={{ marginTop: 8 }}>
+              加速器若用「系统代理」方式加速 Steam，在这里填 <code>auto</code> 即可；
+              也可填它的本地代理端口（例如 <code>http://127.0.0.1:7890</code>）。保存后立即生效。
+            </p>
           </div>
         </div>
 

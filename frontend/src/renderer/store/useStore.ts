@@ -438,6 +438,10 @@ interface AppState {
   launchOptions: string;
   /** 保存启动参数，返回是否成功 */
   setLaunchOptions: (options: string) => Promise<boolean>;
+  /** 网络代理：auto = 跟随系统代理，空 = 直连，否则 http(s)://host:port */
+  networkProxy: string;
+  /** 保存网络代理，返回是否成功 */
+  setNetworkProxy: (value: string) => Promise<boolean>;
   toggleMod: (modName: string, path?: string) => Promise<void>;
   /** 给缺 addoninfo.txt 的本地 Mod 补一份（会重写该 vpk，重建后逐条目校验）。 */
   addAddoninfo: (modName: string, path?: string) => Promise<boolean>;
@@ -1139,6 +1143,7 @@ export const useStore = create<AppState>((set, get) => ({
   workshopUpdates: null,
   addonsPath: null,
   launchOptions: '',
+  networkProxy: '',
   loading: false,
   error: null,
   background: loadBackground(),
@@ -2520,6 +2525,7 @@ export const useStore = create<AppState>((set, get) => ({
       set({
         addonsPath: data.addons_path,
         launchOptions: typeof data.launch_options === 'string' ? data.launch_options : '',
+        networkProxy: typeof data.network_proxy === 'string' ? data.network_proxy : '',
         error: null,
       });
     } catch (e) {
@@ -2609,6 +2615,26 @@ export const useStore = create<AppState>((set, get) => ({
       return true;
     } catch {
       showToast('保存启动参数失败：无法连接到后端服务', 'error');
+      return false;
+    }
+  },
+
+  setNetworkProxy: async (value) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/settings/network-proxy`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ network_proxy: value }),
+      });
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        showToast(data.detail || '保存网络代理失败', 'error');
+        return false;
+      }
+      set({ networkProxy: typeof data.network_proxy === 'string' ? data.network_proxy : value });
+      return true;
+    } catch {
+      showToast('保存网络代理失败：无法连接到后端服务', 'error');
       return false;
     }
   },
