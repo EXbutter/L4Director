@@ -24,7 +24,7 @@
   flex: 1 1 auto;
 }
 
-/* 展开态：进度条 + 补齐缺口作为左侧一组，按钮另有 margin-left:auto 恒靠右 */
+/* 展开态：进度条 + 当前缺口作为左侧一组，按钮另有 margin-left:auto 恒靠右 */
 .cov-board__meta {
   display: flex;
   align-items: center;

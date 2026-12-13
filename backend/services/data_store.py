@@ -319,7 +319,7 @@ def _migrate_v1_to_v2(data: dict) -> dict:
                     new_data['mod_metas'][mod_name] = {}
                 new_data['mod_metas'][mod_name]['category'] = cat
                 new_data['mod_metas'][mod_name]['last_updated'] = datetime.now().isoformat()
-        except:
+        except Exception:
             pass
 
     # Migrate old config
@@ -329,7 +329,7 @@ def _migrate_v1_to_v2(data: dict) -> dict:
             old_cfg = json.loads(old_config.read_text(encoding='utf-8'))
             if old_cfg.get('addons_path'):
                 new_data['settings']['addons_path'] = old_cfg['addons_path']
-        except:
+        except Exception:
             pass
 
     new_data['version'] = 2

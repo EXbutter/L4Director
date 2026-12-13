@@ -4,7 +4,7 @@
 
 - 业务逻辑：``services/``
 - HTTP 边界（按域拆分）：``routers/*.py``
-- 进程级共享状态（scanner / 版本号 / Steam 登录态 / service 访问器）：``app_state.py``
+- 进程级共享状态（scanner / 版本号 / service 访问器）：``app_state.py``
 - 应用工厂：``create_app()``（测试与生产共用同一套装配）
 
 以前这里是 2000 多行的单体，69 条路由直接挂在模块级 ``app`` 上；拆成 routers 后
@@ -137,7 +137,7 @@ def _reconcile_prefs_dirty_flag():
         print(f"[Prefs] Startup reconcile skipped: {e}")
 
 
-# 生产应用：唯一装配入口（69 条路由全部来自 routers/*.py）
+# 生产应用：唯一装配入口（全部路由来自 routers/*.py）
 app = create_app()
 
 

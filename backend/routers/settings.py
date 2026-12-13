@@ -43,9 +43,6 @@ def set_addons_path(data: dict):
         raise HTTPException(status_code=400, detail="Path is required")
     
     normalized_path = os.path.normpath(path.strip())
-    print(f"[SetPath] Original: '{path}' -> Normalized: '{normalized_path}'")
-    print(f"[SetPath] Exists: {os.path.exists(normalized_path)}")
-    print(f"[SetPath] Is dir: {os.path.isdir(normalized_path)}")
     
     success = app_state.scanner.set_addons_path(normalized_path)
     if not success:

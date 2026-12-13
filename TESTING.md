@@ -31,7 +31,7 @@ npm ci
 # 后端：跳过性能预算（弱机器 / 快速迭代）
 .venv\Scripts\python.exe -m pytest -m "not perf"
 
-# 前端：单元测试（约 1.5s，6 个文件 / 58 用例）
+# 前端：单元测试（约 2s，8 个文件 / 75 用例）
 cd frontend && npx vitest run
 cd frontend && npx vitest          # watch 模式
 
@@ -41,7 +41,7 @@ cd frontend && npx vitest          # watch 模式
 # 类型检查（两套 tsconfig：渲染层 / 主进程+preload）
 cd frontend && npx tsc --noEmit && npx tsc --noEmit -p tsconfig.main.json
 
-# 发版前的白盒验证（24 个脚本，跑在独立进程 + 临时 HOME 上）
+# 发版前的白盒验证（33 个脚本，跑在独立进程 + 临时 HOME 上）
 .venv\Scripts\python.exe scripts\run_all_verify.py
 ```
 
@@ -55,7 +55,7 @@ cd frontend && npx tsc --noEmit && npx tsc --noEmit -p tsconfig.main.json
 | `backend/tests/test_media_types.py` | 图片 MIME（文件头优先） |
 | `backend/tests/test_game_process.py` | 进程探活缓存、退出后重新应用、pending 标记 |
 | `backend/tests/test_conflict_categories.py` | 人物 / 武器 / 界面三类资源的判定差异 |
-| `backend/tests/test_api_contract.py` | 72 条路由快照 + 各域端点状态码/形状 + `/api/status` 的 `official_baseline` 三档 |
+| `backend/tests/test_api_contract.py` | 116 条路由快照 + 各域端点状态码/形状 + `/api/status` 的 `official_baseline` 三档 |
 | `backend/tests/test_perf_budget.py` | 性能预算（`-m perf`） |
 | `backend/tests/support/vpkbuild.py` | 最小 VPK 写入器（合成测试数据用） |
 | `frontend/tests/` | 混搭语义、色卡约束、MIME 嗅探、动图偏好、窗口尺寸规则（`windowBounds`） |
@@ -124,7 +124,7 @@ python -c "import json,sys; sys.path.insert(0,'.'); import main; r=sorted(f'{m} 
 ```
 backend/
   main.py            装配 app + lifespan + uvicorn 入口（172 行）
-  app_state.py       进程级单例：scanner、APP_VERSION、Steam 登录态、懒加载服务访问器
+  app_state.py       进程级单例：scanner、APP_VERSION、懒加载服务访问器
   routers/           按域拆的 HTTP 边界：system / mods / packs / settings /
                      game / auth / workshop / download / media
   services/          业务逻辑：mod_scanner / data_store / conflict_engine /

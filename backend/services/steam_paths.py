@@ -21,7 +21,6 @@ def get_steam_install_path() -> Optional[Path]:
                 winreg.CloseKey(handle)
                 p = Path(install_path)
                 if p.exists():
-                    print(f"[Steam] Found via registry: {p}")
                     return p
             except Exception:
                 pass
@@ -38,9 +37,7 @@ def get_steam_install_path() -> Optional[Path]:
     ]
     for path in candidates:
         if (path / "Steam.exe").exists() or (path / "steam.exe").exists():
-            print(f"[Steam] Found via path: {path}")
             return path
-        print(f"[Steam] Not found at: {path}")
     print("[Steam] Steam installation not found in any candidate path")
     return None
 
@@ -53,8 +50,6 @@ def read_steam_users() -> list[dict]:
         return []
 
     login_users_path = steam_path / "config" / "loginusers.vdf"  # type: ignore
-    print(f"[Steam] Looking for loginusers.vdf at: {login_users_path}")
-    print(f"[Steam] File exists: {login_users_path.exists()}")
 
     if not login_users_path.exists():
         # Fallback: try to scan common Steam library paths

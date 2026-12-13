@@ -655,7 +655,6 @@ function App() {
     // 监听主进程通知的实际后端端口（8288 被占用时会自动改用备用端口）
     if ((window as any).electronAPI?.onBackendInfo) {
       (window as any).electronAPI.onBackendInfo(({ port }: { port: number }) => {
-        console.log(`[App] Backend reported port ${port}`);
         const changed = setBackendApiBase(`http://127.0.0.1:${port}`);
         checkBackendConnection();
         if (changed) void useStore.getState().refreshAll();

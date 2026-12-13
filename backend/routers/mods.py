@@ -807,7 +807,7 @@ def list_mods_delta(since: Optional[str] = None):
                         mod_dt = datetime.fromisoformat(m.last_modified)
                         if mod_dt > since_dt:
                             changed.append(m)
-                    except:
+                    except Exception:
                         changed.append(m)
             
             return {
@@ -961,7 +961,7 @@ def scan_status():
         try:
             s = vpk.stat()
             current_files[vpk.relative_to(addons_dir).as_posix()] = s.st_mtime
-        except:
+        except Exception:
             pass
     
     workshop_dir = addons_dir / 'workshop'
@@ -970,7 +970,7 @@ def scan_status():
             try:
                 s = vpk.stat()
                 current_files[f"workshop/{vpk.name}"] = s.st_mtime
-            except:
+            except Exception:
                 pass
         for item in workshop_dir.iterdir():
             if item.is_dir():
@@ -978,7 +978,7 @@ def scan_status():
                     try:
                         s = vpk.stat()
                         current_files[f"workshop/{item.name}/{vpk.name}"] = s.st_mtime
-                    except:
+                    except Exception:
                         pass
     
     # Compare with manifest

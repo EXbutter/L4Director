@@ -68,8 +68,6 @@ def export_pack(data: dict):
     files_to_add = []  # list of (original_path, archive_name)
     files_missing = []
     
-    print(f"[Export] Starting export for pack '{pack_name}' with {len(mod_names_input)} mods")
-    
     # Get all scanned mods to map display_name -> actual file
     all_mods = app_state.scanner.scan_mods()
     
@@ -104,10 +102,8 @@ def export_pack(data: dict):
         
         if found_path:
             files_to_add.append(found_path)
-            print(f"[Export] Added: {found_path.name}")
         else:
             files_missing.append(mod_name)
-            print(f"[Export] Missing: {mod_name}")
     
     if not files_to_add:
         raise HTTPException(status_code=400, detail=f"未找到任何可导出的 Mod 文件")
@@ -121,8 +117,6 @@ def export_pack(data: dict):
             companion_thumbs.append(thumb_jpg)
         elif thumb_png.exists():
             companion_thumbs.append(thumb_png)
-    
-    print(f"[Export] Found {len(companion_thumbs)} companion thumbnail files")
 
     # ── 归档条目名：直接用原始文件名 ──────────────────────────────────────
     # 以前一律改写成 `mod_1.vpk` / `mod_2.vpk`，靠 `_name_map.json` 才能还原 ——
@@ -171,7 +165,6 @@ def export_pack(data: dict):
 
                 # Write each VPK file（zf.write 由 zipfile 自己分块读源文件）
                 for archive_name, file_path in zip(archive_names, files_to_add):
-                    print(f"[Export] Adding {file_path.name} -> {archive_name}")
                     zf.write(file_path, arcname=archive_name)
 
                 # Write companion thumbnails（同名封面跟着对应的 vpk 一起进包）

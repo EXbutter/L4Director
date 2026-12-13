@@ -759,7 +759,7 @@ def _get_vpk_cache_key(vpk_path: Path) -> str:
             except Exception:
                 raw += f"|{sidecar.name}"
         return hashlib.md5(raw.encode()).hexdigest()[:16]
-    except:
+    except Exception:
         return vpk_path.name
 
 
@@ -770,7 +770,7 @@ def _load_manifest_from_disk(cache_key: str) -> Optional[set[str]]:
         try:
             data = json.loads(cache_file.read_text(encoding='utf-8'))
             return set(data)
-        except:
+        except Exception:
             pass
     return None
 
@@ -781,7 +781,7 @@ def _save_manifest_to_disk(cache_key: str, manifest: set[str]):
     cache_file = _MANIFEST_CACHE_DIR / f"{cache_key}.json"
     try:
         cache_file.write_text(json.dumps(list(manifest), ensure_ascii=False), encoding='utf-8')
-    except:
+    except Exception:
         pass
 
 
@@ -816,7 +816,7 @@ def _load_metadata_from_disk(cache_key: str) -> Optional[dict]:
             if data.get('_meta_version') != _METADATA_VERSION:
                 return None
             return data
-        except:
+        except Exception:
             pass
     return None
 
@@ -832,7 +832,7 @@ def _save_metadata_to_disk(cache_key: str, metadata: dict):
         to_save = {k: v for k, v in metadata.items() if k != '_manifest'}
         to_save['_meta_version'] = _METADATA_VERSION
         cache_file.write_text(json.dumps(to_save, ensure_ascii=False), encoding='utf-8')
-    except:
+    except Exception:
         pass
 
 
@@ -854,7 +854,7 @@ def _parse_addoninfo(data: bytes) -> dict:
             text = data.decode(enc, errors='replace')
             if any(c.isalpha() for c in text[:200]):
                 break
-        except:
+        except Exception:
             continue
     if text is None:
         text = data.decode('utf-8', errors='replace')
@@ -1012,7 +1012,7 @@ def _get_vpk_data(path: Path) -> dict:
                         if result['vpk_title']:
                             result['display_name'] = result['vpk_title']
                         break
-            except:
+            except Exception:
                 continue
         
         # 索引入库：内存缓存 + 磁盘缓存（复用 `_get_vpk_index` 的格式与 key）。
@@ -1060,7 +1060,7 @@ def _get_vpk_data(path: Path) -> dict:
                         out_path.write_bytes(data)
                         result['thumbnail_url'] = f'/api/thumbnail?vpk_cover={out_path.name}'
                         break
-                except:
+                except Exception:
                     continue
             # 没有常规封面图：角色/皮肤类 Mod 常只带 VGUI 立绘贴图（.vtf），
             # 从里面解一张当预览，避免这类本地 Mod 永远显示空白占位。
@@ -1095,9 +1095,9 @@ def _get_vpk_data(path: Path) -> dict:
                             if result['vpk_title']:
                                 result['display_name'] = result['vpk_title']
                             break
-                except:
+                except Exception:
                     continue
-        except:
+        except Exception:
             pass
     
     # VPK handle cleaned up automatically by Python GC
@@ -1225,7 +1225,7 @@ def _extract_vpk_cover(v: vpk_lib.VPK, cache_key: str) -> Optional[Path]:
                 out_path = _VPK_CACHE_DIR / f'{cache_key}{ext}'
                 out_path.write_bytes(data)
                 return out_path
-        except:
+        except Exception:
             continue
     return None
 
@@ -1893,8 +1893,10 @@ class ModScanner:
                     # 这里先还原成真正的 Unicode 名字，后面的匹配/比较才对得上磁盘文件名。
                     key = _decode_ansi_key(match.group(1)).replace('/', '\\')
                     result[key] = (match.group(2) == '1')
-        except:
-            pass
+        except Exception as exc:
+            # 读取/解析失败时不能静默：否则 _resolve_enabled() 拿不到偏好会默认「启用」，
+            # 界面把 Mod 显示成开着、日志里却毫无痕迹，最难排查。
+            print(f"[Addonlist] 读取 {addonlist_path} 失败: {exc}")
         return result
 
     def _read_addonlist_text(self) -> str:
@@ -3355,14 +3357,14 @@ class ModScanner:
                 s = fp.stat()
                 scan_parts.append(f"{fp.name}|{s.st_size}|{int(s.st_mtime)}")
                 manifest[fp.name] = s.st_mtime
-            except:
+            except Exception:
                 pass
         for fp in workshop_vpk:
             try:
                 s = fp.stat()
                 scan_parts.append(f"w|{fp.name}|{s.st_size}|{int(s.st_mtime)}")
                 manifest[f"workshop/{fp.name}"] = s.st_mtime
-            except:
+            except Exception:
                 pass
         for d in workshop_dirs:
             if d.is_dir():
@@ -3371,7 +3373,7 @@ class ModScanner:
                         s = fp.stat()
                         scan_parts.append(f"wd|{d.name}|{fp.name}|{s.st_size}|{int(s.st_mtime)}")
                         manifest[f"workshop/{d.name}/{fp.name}"] = s.st_mtime
-                    except:
+                    except Exception:
                         pass
         
         scan_key = hashlib.md5('|'.join(scan_parts).encode()).hexdigest()

@@ -81,7 +81,7 @@ export const useUpdateStore = create<UpdateStore>((set, get) => ({
     // 先取一次当前状态：主进程可能在渲染进程挂载前就已经检查完了
     void a.getUpdateState().then((s) => {
       if (s) set({ info: s });
-    });
+    }).catch(() => {});
   },
 
   check: async () => {

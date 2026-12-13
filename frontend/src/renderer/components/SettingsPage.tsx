@@ -473,6 +473,9 @@ export function SettingsPage() {
           setSaveStatus('error');
           setTimeout(() => setSaveStatus('idle'), 3000);
         }
+      }).catch(() => {
+        setSaveStatus('error');
+        setTimeout(() => setSaveStatus('idle'), 3000);
       });
     }
   };

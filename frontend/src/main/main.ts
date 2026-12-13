@@ -465,7 +465,7 @@ function createWindow() {
     mainWindow?.close();
   });
 
-  // 打开外部链接（用于 Steam 登录）
+  // 打开外部链接（加入服务器 steam://connect、打开网页等）
   ipcMain.handle('shell:openExternal', async (_event, url: string) => {
     await shell.openExternal(url);
   });

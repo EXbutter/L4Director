@@ -2142,7 +2142,6 @@ export const useStore = create<AppState>((set, get) => ({
       if (!res.ok) return;
       const data = await res.json().catch(() => null);
       if (!data || !data.changed) return;
-      console.log('[Mods] 检测到 addons 目录变化：', data.reason, data.added, data.removed);
       await get().fetchModsSilently();
     } catch {
       // 后端不可用或超时：下一次轮询再试
@@ -2530,16 +2529,13 @@ export const useStore = create<AppState>((set, get) => ({
 
   setAddonsPath: async (path: string) => {
     try {
-      console.log('[Store] setAddonsPath called with:', path);
       const res = await fetch(`${API_BASE}/api/settings/addons-path`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path }),
       });
-      console.log('[Store] Response status:', res.status, res.statusText);
       if (res.ok) {
         const data = await res.json();
-        console.log('[Store] Response body:', data);
         const count = typeof data.vpk_count === 'number' ? data.vpk_count : null;
         set({
           addonsPath: data.addons_path,

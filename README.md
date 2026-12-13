@@ -265,7 +265,7 @@ python scripts/run_all_verify.py lru    # 只跑文件名含关键字的那些
 
 **当前状态说明**
 
-- 后端 pytest 133 用例、前端 vitest 58 用例，CI 跑 ruff + pytest + 两套 tsc + vitest + build
+- 后端 pytest 224 用例、前端 vitest 75 用例，CI 跑 ruff + pytest + 两套 tsc + vitest + build
   （细节见 `TESTING.md`）
 - `backend/main.py` 只做装配（172 行），域路由在 `backend/routers/`，业务逻辑在 `backend/services/`
 - 界面文案为中文，暂无 i18n
