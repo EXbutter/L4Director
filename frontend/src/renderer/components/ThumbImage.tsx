@@ -91,6 +91,9 @@ export function ThumbImage({
   lazy = false,
   priority = 'auto',
 }: ThumbImageProps) {
+  // 工坊封面（走后端 /api/download/thumbnail 代理，慢、易抖动）与本地封面区分处理：
+  // 工坊加载慢时用骨架动画、失败自动重试；本地封面读磁盘、基本不会失败。
+  const isWorkshop = src.includes('/api/download/thumbnail');
   const [displaySrc, setDisplaySrc] = useState<string | null>(null);
   const [animated, setAnimated] = useState(false);
   // 第一帧真正画上 canvas 之前保持静态首帧可见：28MB 的动图解码要几百毫秒，
@@ -145,10 +148,9 @@ export function ThumbImage({
 
     // 工坊封面走 Steam CDN，首次常因慢/抖动 404；后端会后台预热进磁盘缓存。
     // 这里隔几秒重试几次（换一个 `_r` 参数绕开浏览器对失败响应的缓存），
-    // 预热完成后重试就能命中缓存，不再一直停在「暂无封面」。
+    // 预热完成后重试就能命中缓存、把骨架换成真图，而不是一直「暂无封面」。
     // 本地 Mod 封面读磁盘、基本不会失败，保持「只试一次」的原行为。
-    const isWorkshop = src.includes('/api/download/thumbnail');
-    const delays = isWorkshop ? [0, 2500, 6000, 12000] : [0];
+    const delays = isWorkshop ? [0, 3000, 8000, 15000, 25000] : [0];
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const withRetry = (raw: string, i: number) =>
       raw + (raw.includes('?') ? '&' : '?') + `_r=${i}`;
@@ -222,6 +224,9 @@ export function ThumbImage({
       onPointerEnter={animation === 'hover' ? () => setHovered(true) : undefined}
       onPointerLeave={animation === 'hover' ? () => setHovered(false) : undefined}
     >
+      {/* 图还没到（或工坊封面仍在重试）时显示骨架闪光，而不是「暂无封面」文字 */}
+      {(!displaySrc || (failed && isWorkshop)) && <span className="thumb-loading" aria-hidden="true" />}
+
       {displaySrc && !failed && (
         <img
           src={displaySrc}
@@ -255,7 +260,8 @@ export function ThumbImage({
         />
       )}
 
-      {failed && fallback && <span className="thumb-fallback">{fallback}</span>}
+      {/* 本地封面（读磁盘、基本不会失败）才用「暂无封面」兜底；工坊封面继续显示骨架动画 */}
+      {failed && !isWorkshop && fallback && <span className="thumb-fallback">{fallback}</span>}
     </span>
   );
 }

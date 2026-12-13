@@ -305,3 +305,24 @@
   position: absolute;
   inset: 0;
 }
+
+/* 缩略图加载中的骨架闪光。
+   图片还没到（尤其工坊封面走 Steam CDN、慢或抖动）时先给一块会流动的占位，
+   而不是直接盖「暂无封面」—— 绝大多数只是慢，并不代表这张 Mod 真的没有封面。 */
+.thumb-loading {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    var(--bg-card) 30%,
+    var(--bg-card-hover) 50%,
+    var(--bg-card) 70%
+  );
+  background-size: 220% 100%;
+  animation: thumb-shimmer 1.3s infinite linear;
+}
+
+@keyframes thumb-shimmer {
+  from { background-position: 140% 0; }
+  to { background-position: -40% 0; }
+}
