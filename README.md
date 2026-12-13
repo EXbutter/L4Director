@@ -22,7 +22,9 @@ L4Director 是一个面向 **Left 4 Dead 2** 的本地 Mod 管理工具。它不
 | :--: | :--: |
 | ![整合包](docs/screenshots/03-packs.png) | ![工具](docs/screenshots/05-tools.png) |
 
-<p align="center"><img src="docs/screenshots/06-settings.png" width="72%" alt="设置"></p>
+| 设置 | 下载 |
+| :--: | :--: |
+| ![设置](docs/screenshots/06-settings.png) | ![下载](docs/screenshots/07-download.png) |
 
 ## 功能
 
