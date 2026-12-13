@@ -1,22 +1,28 @@
 # L4Director
 
+![version](https://img.shields.io/badge/version-1.4.0-blue) ![platform](https://img.shields.io/badge/platform-Windows-lightgrey) ![license](https://img.shields.io/badge/license-PolyForm--Noncommercial--1.0.0-orange)
+
 > 《求生之路 2》Mod 管理器 —— 桌面端，一次装几十个 Mod 也不会乱。
 
 L4Director 是一个面向 **Left 4 Dead 2** 的本地 Mod 管理工具。它不只把 `addons` 目录列成一个表，而是真的读懂 VPK 里面装了什么：这个包改了什么资源、和别的包冲不冲突、自己开关有没有和 `addonlist.txt` 对上。
 
 > 当前版本 `1.4.0`，仅支持 Windows。各版本改动见 [CHANGELOG.md](CHANGELOG.md)。
 
+![L4Director 主页](docs/screenshots/01-home.png)
+
 ---
 
-## 为什么需要它
+## 界面预览
 
-L4D2 的 Mod 生态有几个老大难问题：
+| 我的 Mod | 创意工坊 |
+| :--: | :--: |
+| ![我的 Mod](docs/screenshots/02-mymods.png) | ![创意工坊](docs/screenshots/04-workshop.png) |
 
-1. **冲突不可见。** 订阅了 80 个 Mod，游戏里某个动作变成怪模型、某把枪贴图错乱，但你不知道是哪两个包打架。
-2. **开关不同步。** 你以为是 `addonlist.txt` 说了算，实际游戏崩溃重启后会把内存里的状态回写，你的勾选被悄悄覆盖。
-3. **包内容不透明。** 一个 900 个文件的包里，可能 900 个文件全是官方原版副本，也可能改的只是某把枪的材质——从名字完全看不出来。
+| 整合包 | 工具 |
+| :--: | :--: |
+| ![整合包](docs/screenshots/03-packs.png) | ![工具](docs/screenshots/05-tools.png) |
 
-L4Director 用逐字节指纹比对来解决这三件事。
+<p align="center"><img src="docs/screenshots/06-settings.png" width="72%" alt="设置"></p>
 
 ## 功能
 
@@ -211,7 +217,7 @@ L4D2 Manager/
 │       ├── preload/               # 预加载脚本
 │       └── renderer/              # React 界面
 ├── scripts/                       # 基准测试与验证工具
-├── docs/                          # 发布说明
+├── docs/                          # 发版说明与界面截图
 ├── ld.ps1 / ld.cmd                # 统一启动器
 └── LICENSE
 ```
