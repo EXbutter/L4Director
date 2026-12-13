@@ -218,6 +218,74 @@ def _proxy_listening(host="127.0.0.1", port=443, ttl=5.0) -> bool:
     return ok
 
 
+# ── 系统代理（加速器“系统代理”模式）──
+# 有些加速器（如小黑盒）没有全局/TUN 或自定义进程，只能在设置里开“系统代理”。
+# 此时 Windows 的 Internet 设置里 ProxyEnable=1、ProxyServer=127.0.0.1:端口。
+# 本程序以前下载/封面是直连 CDN 的，读不到这条代理，于是不会被加速；
+# 这里读系统代理，让下载与封面也走加速器的代理线路（连不上再退回直连）。
+_PROXY_CACHE = {"at": 0.0, "url": None}
+
+
+def system_proxy_url(ttl: float = 5.0):
+    """返回系统 HTTP(S) 代理地址（如 http://127.0.0.1:7890），没有则 None。"""
+    now = time.time()
+    if now - _PROXY_CACHE["at"] < ttl:
+        return _PROXY_CACHE["url"]
+    url = None
+    for k in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
+        v = os.environ.get(k)
+        if v:
+            url = v.strip()
+            break
+    if not url:
+        try:
+            import winreg
+            key = winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
+            try:
+                enable, _ = winreg.QueryValueEx(key, "ProxyEnable")
+            except OSError:
+                enable = 0
+            try:
+                server, _ = winreg.QueryValueEx(key, "ProxyServer")
+            except OSError:
+                server = ""
+            winreg.CloseKey(key)
+            server = (server or "").strip()
+            if enable and server:
+                if "=" in server:  # 形如 http=host:port;https=host:port
+                    parts = {}
+                    for seg in server.split(";"):
+                        if "=" in seg:
+                            k2, v2 = seg.split("=", 1)
+                            parts[k2.strip().lower()] = v2.strip()
+                    server = parts.get("https") or parts.get("http") or ""
+                if server:
+                    url = server if "://" in server else "http://" + server
+        except Exception:
+            pass
+    _PROXY_CACHE.update(at=now, url=url)
+    return url
+
+
+def _proxy_opener():
+    """按系统代理建一个 urllib opener；没有系统代理就返回 None。"""
+    p = system_proxy_url()
+    if not p:
+        return None
+    try:
+        return urllib.request.build_opener(
+            urllib.request.ProxyHandler({"http": p, "https": p}))
+    except Exception:
+        return None
+
+
+def clear_proxy_cache():
+    """加速器开关切换后强制重新读系统代理。"""
+    _PROXY_CACHE.update(at=0.0, url=None)
+
+
 _SYS_DNS_CACHE: dict = {}
 
 
@@ -587,8 +655,43 @@ def _sleep_cancellable(seconds: float, cancel=None) -> None:
         time.sleep(min(0.2, left))
 
 
+def _fetch_segment_proxy(opener, host, path, fpath, off, end, deadline, cancel=None):
+    """通过系统代理（加速器）下载一个 Range 段。"""
+    want = end - off + 1
+    req = urllib.request.Request(f"https://{host}{path}", headers={
+        "User-Agent": UA, "Accept": "*/*", "Range": f"bytes={off}-{end}"})
+    with opener.open(req, timeout=8.0) as r:
+        code = getattr(r, "status", None) or (r.getcode() if hasattr(r, "getcode") else None)
+        if code == 200 and off != 0:
+            raise IOError("代理返回 200（忽略了 Range）")
+        got = 0
+        with open(fpath, "r+b", buffering=0) as fh:
+            fh.seek(off)
+            while got < want:
+                if cancel is not None and cancel.is_set():
+                    raise Cancelled()
+                if time.time() > deadline:
+                    raise IOError("段超时")
+                chunk = r.read(min(65536, want - got))
+                if not chunk:
+                    break
+                fh.write(chunk)
+                got += len(chunk)
+    if got != want:
+        raise IOError(f"读少了 {got}/{want}")
+
+
 def fetch_segment(host, path, ips, fpath, off, end, deadline, cancel=None):
     want = end - off + 1
+    # 先走系统代理（加速器）；失败再退回直连 IP
+    opener = _proxy_opener()
+    if opener is not None:
+        try:
+            return _fetch_segment_proxy(opener, host, path, fpath, off, end, deadline, cancel)
+        except Cancelled:
+            raise
+        except Exception:
+            pass
     last = None
     for attempt in range(8):
         if cancel is not None and cancel.is_set():
@@ -702,7 +805,7 @@ def download_one(item, outdir, threads, force, log=None, prog=None, cancel=None,
             return "skip"
 
     ips = resolve_ips(host)
-    if not ips:
+    if not ips and system_proxy_url() is None:
         say(f"[失败] {wid} 解析不到 {host}（DNS 被劫持且公共 DNS 也不通）")
         return "fail"
 
@@ -879,8 +982,29 @@ def download_one(item, outdir, threads, force, log=None, prog=None, cancel=None,
     return "done"
 
 
+def _download_stream_proxy(opener, host, path, part, cancel=None):
+    req = urllib.request.Request(f"https://{host}{path}",
+                                 headers={"User-Agent": UA, "Accept": "*/*"})
+    with opener.open(req, timeout=10.0) as r, open(part, "wb") as fh:
+        while True:
+            if cancel is not None and cancel.is_set():
+                raise Cancelled()
+            chunk = r.read(65536)
+            if not chunk:
+                break
+            fh.write(chunk)
+
+
 def _download_stream(host, path, ips, part, cancel=None):
     """大小未知时单流下载（少见）。"""
+    opener = _proxy_opener()
+    if opener is not None:
+        try:
+            return _download_stream_proxy(opener, host, path, part, cancel)
+        except Cancelled:
+            raise
+        except Exception:
+            pass
     for attempt in range(6):
         if cancel is not None and cancel.is_set():
             raise Cancelled()
@@ -942,6 +1066,20 @@ def fetch_bytes(url, timeout=15, attempts=3, deadline: Optional[float] = None) -
     parts = urllib.parse.urlsplit(url)
     host = parts.hostname or IMG_HOST
     path = parts.path + (("?" + parts.query) if parts.query else "")
+
+    # 先走系统代理（加速器“系统代理”模式）；失败再退回直连 IP
+    opener = _proxy_opener()
+    if opener is not None:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
+            to = timeout if deadline is None else min(timeout, max(1.0, deadline))
+            with opener.open(req, timeout=to) as r:
+                data = r.read()
+            if data and len(data) >= 512:
+                return data
+        except Exception:
+            pass
+
     ips = resolve_ips(host)
     for _ in range(attempts):
         for ip in (ips or [host]):
