@@ -116,34 +116,37 @@ _IP_CACHE: dict = {}
 
 
 def resolve_ips(host, cache=None):
-    """返回可用的直连 IP 列表（跳过 hosts 里指向 127.0.0.1 的劫持）。
+    """返回可用的直连 IP 列表（**支持加速器的 hosts→127.0.0.1 反代**）。
 
-    getaddrinfo 没有超时参数：DNS 被劫持 / 断网时能**一直卡住**，下载线程和封面
-    抓取都会走到这里。以前这里直接同步调用，一旦卡住，`download_one` 还没进入
-    取消检查就动不了了 —— 表现就是「下载卡住、点停止也停不下来」。现在放到子
-    线程里等最多 2.5 秒，卡住就当作没有结果，再走公共 DNS 兜底。
+    背景：网易UU / Steam++ / Watt Toolkit 这类加速器常见做法是把 Steam 相关域名
+    写进 hosts 指向 `127.0.0.1`，再在本机 443 起一个反向代理走它的加速线路。
+    旧实现无条件跳过 127.x，等于**把下载/封面也一起绕开了加速器** —— 结果就是
+    「开了加速器，工坊列表能刷，但下载和封面还是慢/失败」。
+
+    现在：系统解析若给出 127.x 且本机 443 确实有反代在听，就把 127 排在最前面用，
+    让下载与封面也走加速器；加速器没开（反代不在）时仍跳过 127，避免残留 hosts 被拒连。
     """
     cache = _IP_CACHE if cache is None else cache
-    if host in cache:
-        return cache[host]
+    hit = cache.get(host)
+    if hit:
+        loop = [ip for ip in hit if ip.startswith("127.")]
+        nonloop = [ip for ip in hit if not ip.startswith("127.")]
+        # 有真实 IP 兜底，或反代在听 → 直接复用；否则（只剩 loopback 且反代没了）重解析
+        if nonloop or (loop and _proxy_listening()):
+            return hit
 
-    box: list = []
+    sys_ips = _system_ips(host, fresh=_proxy_listening())  # 加速器开着就强制重新解析（hosts 可能刚变）
+    loop = [ip for ip in sys_ips if ip.startswith("127.")]
+    real = [ip for ip in sys_ips if not ip.startswith("127.")]
+    if loop and _proxy_listening():
+        # 加速器反代优先，同时保留真实 IP 作为重试兜底
+        ips = list(dict.fromkeys(loop + real))
+        cache[host] = ips
+        return ips
 
-    def run():
-        try:
-            for ai in socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP):
-                ip = ai[4][0]
-                if ":" not in ip and not ip.startswith("127."):
-                    box.append(ip)
-        except Exception:
-            pass
-
-    t = threading.Thread(target=run, daemon=True, name="cdn-dns")
-    t.start()
-    t.join(2.5)
-    ips = sorted(set(box))
+    ips = sorted(set(real))
     if not ips:
-        ips = dns_a(host)
+        ips = dns_a(host)                    # 系统 DNS 被劫持成 127 时问公共 DNS 拿真地址
     ips = sorted(set(ips))
     if ips:
         cache[host] = ips
@@ -218,14 +221,15 @@ def _proxy_listening(host="127.0.0.1", port=443, ttl=5.0) -> bool:
 _SYS_DNS_CACHE: dict = {}
 
 
-def _system_ips(host) -> list:
+def _system_ips(host, fresh: bool = False) -> list:
     """系统解析结果（保留 127.x，加速器的本地代理就是靠它工作的）。
 
     getaddrinfo 没有超时参数，DNS 被劫持/断网时能一直卡住，所以放到线程里
     等最多 3 秒，卡住就当作没有结果，别让调用方陪着等。
+    `fresh=True`：跳过缓存重新解析（加速器刚开/关、hosts 变了时要立刻生效）。
     """
     hit = _SYS_DNS_CACHE.get(host)
-    if hit and time.time() - hit[0] < hit[2]:
+    if not fresh and hit and time.time() - hit[0] < hit[2]:
         return hit[1]
     box: list = []
 
