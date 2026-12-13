@@ -67,7 +67,7 @@
         }
       ],
       "verifyUpdateCodeSignature": false,
-      "signAndEditExecutable": true
+      "signAndEditExecutable": false
     },
     "publish": [
       {
