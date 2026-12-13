@@ -10,6 +10,7 @@ export default defineConfig({
   plugins: [react()],
   root: '.',
   base: './',
+  publicDir: path.resolve(__dirname, 'resources'),
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
   },

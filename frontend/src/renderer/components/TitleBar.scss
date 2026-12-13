@@ -44,6 +44,16 @@
     user-select: none;
   }
 
+  /* 应用图标：标题栏最左侧的方形小图标（纯白单色，直接跟顶栏文字色走）。 */
+  &-icon {
+    display: block;
+    width: 18px;
+    height: 18px;
+    flex: none;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+
   /* 字标：整块 SVG（L4D + irector 已合并成一条 path）。
      高度 20px、宽度按 viewBox 比例自动 —— 比 44px 的标题栏略小，
      视觉上贴着左侧内边距起，和右边的窗口按钮不抢。 */
