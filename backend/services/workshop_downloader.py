@@ -571,6 +571,18 @@ def _connect(ip, host, timeout):
     return s
 
 
+def _sleep_cancellable(seconds: float, cancel=None) -> None:
+    """可被打断的 sleep：暂停时 0.2 秒内就能退出，而不是干等满整个重试退避。"""
+    end = time.time() + max(0.0, seconds)
+    while True:
+        if cancel is not None and cancel.is_set():
+            raise Cancelled()
+        left = end - time.time()
+        if left <= 0:
+            return
+        time.sleep(min(0.2, left))
+
+
 def fetch_segment(host, path, ips, fpath, off, end, deadline, cancel=None):
     want = end - off + 1
     last = None
@@ -606,12 +618,17 @@ def fetch_segment(host, path, ips, fpath, off, end, deadline, cancel=None):
                     n = min(len(body), want)
                     fh.write(body[:n])
                     got = n
+                s.settimeout(2.0)  # 读数据用短超时，才能及时响应「暂停」（最多 2 秒）
                 while got < want:
                     if cancel is not None and cancel.is_set():
                         raise Cancelled()
                     if time.time() > deadline:
                         raise IOError("段超时")
-                    d = s.recv(min(65536, want - got))
+                    try:
+                        d = s.recv(min(65536, want - got))
+                    except socket.timeout:
+                        # 只是这一下没读到：没到 deadline 就继续等，别判失败
+                        continue
                     if not d:
                         break
                     fh.write(d)
@@ -623,7 +640,7 @@ def fetch_segment(host, path, ips, fpath, off, end, deadline, cancel=None):
             raise
         except Exception as e:
             last = e
-            time.sleep(min(0.4 * (attempt + 1), 3.0))
+            _sleep_cancellable(min(0.4 * (attempt + 1), 3.0), cancel)
         finally:
             if s:
                 try:
@@ -757,12 +774,16 @@ def download_one(item, outdir, threads, force, log=None, prog=None, cancel=None,
             pass
 
     def saver():
-        """定期把已完成段落到 .part.json，中断后能续传。"""
+        """定期把已完成段落到 .part.json，中断后能续传。
+        用 0.25 秒小步睡眠：点暂停时能立刻收尾（不必最多干等 5 秒）。"""
+        last = time.time()
         while not stop[0]:
-            time.sleep(5)
+            time.sleep(0.25)
             if stop[0]:
                 return
-            save_meta()
+            if time.time() - last >= 5:
+                save_meta()
+                last = time.time()
 
     t0 = time.time()
     tick = 0.4 if prog else 2.0
@@ -871,6 +892,7 @@ def _download_stream(host, path, ips, part, cancel=None):
                     raise IOError("响应头被截断")
                 buf += d
             _head, body = buf.split(b"\r\n\r\n", 1)
+            s.settimeout(2.0)  # 读数据短超时，暂停最多 2 秒内生效
             with open(part, "r+b" if os.path.exists(part) else "wb") as fh:
                 fh.seek(0)
                 fh.truncate()
@@ -878,7 +900,10 @@ def _download_stream(host, path, ips, part, cancel=None):
                 while True:
                     if cancel is not None and cancel.is_set():
                         raise Cancelled()
-                    d = s.recv(65536)
+                    try:
+                        d = s.recv(65536)
+                    except socket.timeout:
+                        continue
                     if not d:
                         break
                     fh.write(d)
@@ -886,7 +911,7 @@ def _download_stream(host, path, ips, part, cancel=None):
         except Cancelled:
             raise
         except Exception:
-            time.sleep(1.5 * (attempt + 1))
+            _sleep_cancellable(1.5 * (attempt + 1), cancel)
         finally:
             if s:
                 try:
