@@ -36,7 +36,7 @@ export function WorkshopCard({ item, api, index = 0, onClick }: Props) {
     >
       <div className="wk-card__cover">
         <ThumbImage
-          src={thumbnailUrl(api, item.id, item.preview_url)}
+          src={thumbnailUrl(api, item.id, item.preview_url, 360, 226)}
           alt=""
           maxWidth={360}
           maxHeight={226}

@@ -47,7 +47,7 @@ export function WorkshopRow({ item, api, index = 0, onClick }: Props) {
     >
       <div className="wk-row__cover">
         <ThumbImage
-          src={thumbnailUrl(api, item.id, item.preview_url)}
+          src={thumbnailUrl(api, item.id, item.preview_url, 192, 120)}
           alt=""
           maxWidth={192}
           maxHeight={120}

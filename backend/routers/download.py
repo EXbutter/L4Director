@@ -219,6 +219,14 @@ async def download_thumbnail(wid: str, url: Optional[str] = None,
             pass
         return FileResponse(str(cached), media_type=sniff_file_mime(cached), headers=cache_headers)
 
+    # 卡片请求的是缩放图（带 w/h），但磁盘上可能早先按「原图」缓存过同一张。
+    # 命中就直接返回这份本地原图：省一次网络抓取，客户端 ThumbImage 本来也会
+    # 再降采样，原图大一点可接受 —— 慢网络下这是最稳的兜底。
+    if w or h:
+        orig_cached = _DL_THUMB_DIR / _thumb_cache_name(wid, url, None, None)
+        if orig_cached.is_file() and orig_cached.stat().st_size > 512:
+            return FileResponse(str(orig_cached), media_type=sniff_file_mime(orig_cached), headers=cache_headers)
+
     if not url:
         raise HTTPException(status_code=404, detail="no preview")
 

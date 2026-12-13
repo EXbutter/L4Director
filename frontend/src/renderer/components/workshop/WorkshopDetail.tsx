@@ -110,7 +110,7 @@ export function WorkshopDetail({ item, api, onClose, onQueue, onDownloadNow, onO
                   aria-pressed={i === activeIndex}
                 >
                   <ThumbImage
-                    src={thumbnailUrl(api, view.id, url)}
+                    src={thumbnailUrl(api, view.id, url, 160, 100)}
                     alt=""
                     maxWidth={160}
                     maxHeight={100}
@@ -170,7 +170,7 @@ export function WorkshopDetail({ item, api, onClose, onQueue, onDownloadNow, onO
                     <div className="wk-deps__cover">
                       {dep.preview_url ? (
                         <ThumbImage
-                          src={thumbnailUrl(api, dep.id, dep.preview_url)}
+                          src={thumbnailUrl(api, dep.id, dep.preview_url, 96, 64)}
                           alt=""
                           maxWidth={96}
                           maxHeight={64}
