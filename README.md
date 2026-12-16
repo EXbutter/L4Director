@@ -293,3 +293,5 @@ python scripts/run_all_verify.py lru    # 只跑文件名含关键字的那些
 - 再分发时须保留 [LICENSE](LICENSE) 中的 `Required Notice` 与许可证正文（或其 URL）
 
 正文见 [LICENSE](LICENSE)，官方原文：<https://polyformproject.org/licenses/noncommercial/1.0.0>
+
+> 商业授权请通过 Issue 或邮箱联系作者。
