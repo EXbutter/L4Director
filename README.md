@@ -1,12 +1,12 @@
 # L4Director
 
-![version](https://img.shields.io/badge/version-1.4.0-blue) ![platform](https://img.shields.io/badge/platform-Windows-lightgrey) ![license](https://img.shields.io/badge/license-PolyForm--Noncommercial--1.0.0-orange)
+![version](https://img.shields.io/badge/version-1.4.1-blue) ![platform](https://img.shields.io/badge/platform-Windows-lightgrey) ![license](https://img.shields.io/badge/license-PolyForm--Noncommercial--1.0.0-orange)
 
 > 《求生之路 2》Mod 管理器 —— 桌面端，一次装几十个 Mod 也不会乱。
 
 L4Director 是一个面向 **Left 4 Dead 2** 的本地 Mod 管理工具。它不只把 `addons` 目录列成一个表，而是真的读懂 VPK 里面装了什么：这个包改了什么资源、和别的包冲不冲突、自己开关有没有和 `addonlist.txt` 对上。
 
-> 当前版本 `1.4.0`，仅支持 Windows。各版本改动见 [CHANGELOG.md](CHANGELOG.md)。
+> 当前版本 `1.4.1`，仅支持 Windows。各版本改动见 [CHANGELOG.md](CHANGELOG.md)。
 
 ![L4Director 主页](docs/screenshots/01-home.png)
 

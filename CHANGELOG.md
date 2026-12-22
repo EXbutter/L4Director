@@ -1,8 +1,40 @@
 # 更新日志
 
-## 未发布
+## v1.4.1 — 2026-12-23
 
-- **许可证变更**：项目由 GPL-3.0 改为 **PolyForm Noncommercial License 1.0.0**（开源非商用）——源码照常公开，可自由阅读、修改与非商业分发，但禁止任何商业用途。正文见 `LICENSE`。
+v1.4.0 的稳定化补丁：修掉下载 / 代理链路的 4 个真 bug 与「工具页不按设置里的游戏路径安装」，统一工具备份目录并补全 DXVK 备份，把主页体检的 Hero 与严重度分布口径对齐，并把 v1.4.0 之后与代码脱节的一批文档数字全部校准。不新增功能。
+
+### 修复
+
+- **「直连」选项名不副实**：`network_proxy` 留空时仍读环境变量 / 系统代理 → 现在留空真正直连，只有 `auto` 才跟随系统代理。
+- **切网络代理不清 IP 缓存**：改代理后仍用旧解析 IP → `set_network_proxy` 同时清 IP 缓存。
+- **工坊封面缓存并发写非原子**：前台抓图与后台预热同键同时写会写出损坏图 → 临时文件 + `os.replace` 原子写。
+- **封面缓存剪枝 `stat()` 竞态**：并发删文件可能 500 → 一次性收集 `(path, size, mtime)` 并容错。
+- **工坊缩略图接口**：补 `_is_readable_media` 校验（扩展名白名单 + resolve 落根）。
+- **单流下载**（大小未知分支）不校验 HTTP 状态码 → 校验 200/206。
+- **CORS**：`allow_credentials` 由 True 改 False（通配来源 + credentials 是无效组合）。
+- **工具页不按设置的游戏路径安装**：addons 路径两处来源不同步（设置页只写 `config.json`，工具读的 `data.json.settings.addons_path` 为 None → 回落扫 Steam 库）→ `get_addons_path()` 成为唯一真源（config.json 优先）、保存时双写、三个工具统一解析并校验 `<game>/left4dead2/addons` 结构。
+- **DXVK 备份不全**：补全 `DXVK_DLLS`（含 d3d10core.dll）并写 `backup_manifest.json`，卸载按清单还原；旧位置目录不存在不再让卸载中断；`installed` 判定不再只看 d3d9.dll 是否存在（有标记看标记，无标记按体积）。
+- **工具备份乱丢**：DXVK / 8 人插件 / L4N 的备份统一到「设置 → 工具备份目录」（默认 `~/.l4d2-manager/tool_backups/{dxvk,eight_players,l4n}`）；8 人插件不再就地写 `.l4d2bak`；旧备份可一键迁移（只复制）；旧版就地 `.l4d2bak` 只清我们白名单内的（游戏 / 第三方自带的 `video.bak`、`*.vcd.bak` 不动）。
+- **主页体检口径**：Hero 改为「发现 X 类问题，共 Y 项，其中 Z 项严重」；严重度分布面板与顶部 ISSUES 同步改条目数（修「严重 1 / 警告 1」与「45 项严重」自相矛盾）。
+- **石墨色卡** `#475569 → #64748b`（亮度 0.089 → 0.17，回到 0.13~0.30 硬约束内）。
+
+### 改进
+
+- 工具页版本列表改为**打开下拉时动态获取**（`/api/tools/dxvk/versions?force=1` 跳缓存）；进工具页不再挂载即拉 GitHub；已装版本不在列表时补占位项并拒绝静默降级。
+- 工具卡片显示「游戏目录：…」（DXVK 另显示 DLL 落点），可当场核对。
+- 设置页新增「工具备份目录」区块：自定义路径（保存前验证可写）、显示当前/默认目录、迁移旧备份、清理旧的就地备份。
+- 删除已无调用的死 IPC：`proxy:set`、`session:clearWorkshopCookies`；代理 / 封面失败回落补节流日志；设置页注明代理只作用于下载与封面。
+- `frontend/package.json` 补 `"test": "vitest run"`。
+
+### 维护 / 测试
+
+- 校对 9 份文档的过期事实：`_METADATA_VERSION` 8→9、verify 30→33、路由快照 118→124、CI 3 个 job、main.py 179 行等。
+- 新增 `backend/tests/test_network_proxy.py`（8）、`test_tools_game_path.py`（6）、`test_tool_backups.py`（16）；`verify_dxvk.py` 19/19、`verify_eight_players.py` 50/50 改为断言统一备份目录。
+- 用当前机器重新生成 `backend/bench_baseline_scan.json`。
+- 后端 pytest **254** 用例（247 功能 + 7 性能）、前端 vitest **75** 用例 / 8 文件；`run_all_verify.py` **33/33**；路由快照 **124** 条。
+- 许可证变更：项目由 GPL-3.0 改为 **PolyForm Noncommercial License 1.0.0**（源码照常公开，禁止商业用途）。
+- 版本号 `1.4.0` → `1.4.1`（纯修复动 Z）。
 
 ## v1.4.0 — 2026-12-13
 
