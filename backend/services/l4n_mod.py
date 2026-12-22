@@ -91,28 +91,62 @@ class _Cancelled(Exception):
 
 
 def backup_dir() -> Optional[Path]:
+    """L4N 备份目录：统一放到「设置 → 备份目录」下，不再写进游戏目录。"""
+    from services import tool_backups
+    try:
+        return tool_backups.ensure("l4n")
+    except Exception:
+        return None
+
+
+def _legacy_backup_dir() -> Optional[Path]:
+    """旧版把备份放在游戏目录里的位置（`<game>/l4n_backup`）。
+
+    升级后新备份写统一目录，但**旧安装的 manifest 还在这里** ——
+    如果只认新位置，用户升级后会看到「未安装」（其实装着），也无法卸载还原。
+    """
     g = game_dir()
     if not g:
         return None
-    return g / _BACKUP_DIRNAME
+    p = g / _BACKUP_DIRNAME
+    return p if p.is_dir() else None
+
+
+def _manifest_candidates() -> list[Path]:
+    """manifest 的查找顺序：新统一目录优先，其次旧游戏目录。"""
+    out: list[Path] = []
+    b = backup_dir()
+    if b:
+        out.append(b / _MANIFEST_NAME)
+    old = _legacy_backup_dir()
+    if old:
+        out.append(old / _MANIFEST_NAME)
+    return out
 
 
 def _manifest_path() -> Optional[Path]:
-    b = backup_dir()
-    if not b:
+    """当前 manifest 路径：优先返回**已存在**的那个（写入时用第一个候选）。"""
+    cands = _manifest_candidates()
+    if not cands:
         return None
-    return b / _MANIFEST_NAME
+    for p in cands:
+        if p.exists():
+            return p
+    return cands[0]
 
 
 def _load_manifest() -> Optional[dict]:
-    p = _manifest_path()
-    if not p or not p.exists():
-        return None
-    try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else None
-    except Exception:
-        return None
+    """读 manifest：新位置找不到就回落到旧游戏目录（升级兼容）。"""
+    for p in _manifest_candidates():
+        if not p.exists():
+            continue
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            continue
+    return None
 
 
 def _refresh():
@@ -139,7 +173,9 @@ def _extract_to_game(vpk: Path, cancel: threading.Event) -> dict:
     g = game_dir()
     if not g or not g.is_dir():
         raise RuntimeError("找不到游戏根目录（left4dead2.exe 所在目录）")
-    bdir = g / _BACKUP_DIRNAME
+    bdir = backup_dir()
+    if bdir is None:
+        raise RuntimeError("无法确定备份目录，已中止（不会在没有备份的情况下覆盖游戏文件）")
     bdir.mkdir(parents=True, exist_ok=True)
 
     files: dict[str, str] = {}  # rel -> 'backup' | 'new'
@@ -152,9 +188,6 @@ def _extract_to_game(vpk: Path, cancel: threading.Event) -> dict:
             if cancel.is_set():
                 raise _Cancelled()
             rel = _safe_rel(member)
-            # 跳过备份目录自身，避免污染备份
-            if rel.startswith(_BACKUP_DIRNAME + "/"):
-                continue
             info = zf.getinfo(member)
             target = g / rel
             if info.is_dir():
@@ -290,15 +323,22 @@ def start_uninstall() -> dict:
     def _run():
         try:
             _state.set(busy=True, error=None, phase="uninstall", percent=0.0)
-            bdir = g / _BACKUP_DIRNAME
+            bdir = backup_dir()
+            # 旧版备份在游戏目录里，卸载时必须两个位置都查，否则还原不到文件
+            old_bdir = _legacy_backup_dir()
             files = manifest.get("files") or {}
             for rel, kind in files.items():
                 if _state.cancel.is_set():
                     raise _Cancelled()
                 target = g / rel
                 if kind == "backup":
-                    backup = bdir / rel
-                    if backup.exists():
+                    backup = None
+                    for cand in ((bdir / rel) if bdir else None,
+                                 (old_bdir / rel) if old_bdir else None):
+                        if cand and cand.exists():
+                            backup = cand
+                            break
+                    if backup is not None:
                         target.parent.mkdir(parents=True, exist_ok=True)
                         tmpf = target.with_suffix(".l4n-restore.tmp")
                         shutil.copy2(backup, tmpf)
@@ -309,12 +349,12 @@ def start_uninstall() -> dict:
                         target.unlink(missing_ok=True)
                     except Exception:
                         pass
-            # 清理 manifest 与备份目录（保留空目录无妨，但删掉 manifest 标记已卸载）
-            mp = g / _BACKUP_DIRNAME / _MANIFEST_NAME
-            try:
-                mp.unlink(missing_ok=True)
-            except Exception:
-                pass
+            # 删掉 manifest 标记已卸载（两个位置的都清掉；备份文件保留供用户查证）
+            for mp in _manifest_candidates():
+                try:
+                    mp.unlink(missing_ok=True)
+                except Exception:
+                    pass
             _state.set(installed=False, phase="done", percent=100.0)
         except _Cancelled:
             _state.set(phase="idle", error=None)

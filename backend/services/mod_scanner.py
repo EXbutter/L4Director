@@ -3287,6 +3287,14 @@ class ModScanner:
             return False
         self._addons_path = str(p.resolve())
         self._save_config()
+        # 同步写进 data.json：工具页（DXVK / 8 人插件 / L4N）与下载器读的是
+        # data_store.get_addons_path()。以前只写 config.json，导致「设置里改了路径、
+        # 工具却装到另一个游戏目录」。两处一起写，才是同一个真源。
+        try:
+            from services.data_store import set_setting
+            set_setting('addons_path', self._addons_path)
+        except Exception as e:
+            print(f"[Config] 同步 addons 路径到 data.json 失败：{e}")
         return True
 
     def auto_detect_addons_path(self) -> Optional[str]:

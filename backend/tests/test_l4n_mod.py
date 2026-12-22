@@ -34,6 +34,18 @@ def test_safe_rel_拒绝非法路径():
     assert l4n_mod._safe_rel("bin\\x.dll") == "bin/x.dll"
 
 
+@pytest.fixture(autouse=True)
+def _isolate_backups(tmp_path, monkeypatch):
+    """备份目录现在统一在用户目录下，测试要隔离到临时目录。
+
+    v1.4.1 起 L4N 的备份不再写进游戏目录（`<game>/l4n_backup`），
+    而是走 `tool_backups` 的统一目录，所以这里把它指到 tmp_path。
+    """
+    from services import tool_backups as tb
+    monkeypatch.setattr(tb, "_DEFAULT_ROOT", tmp_path / "tool_backups")
+    yield
+
+
 def test_extract_覆盖备份_新增_manifest(tmp_path, monkeypatch):
     game = tmp_path / "game"
     game.mkdir()
@@ -56,10 +68,13 @@ def test_extract_覆盖备份_新增_manifest(tmp_path, monkeypatch):
     # 内容已覆盖
     assert (game / "keep.txt").read_text(encoding="utf-8") == "NEW CONTENT"
     assert (game / "brand_new.txt").read_text(encoding="utf-8") == "hello"
-    # 备份存在
-    assert (game / "l4n_backup" / "keep.txt").read_text(encoding="utf-8") == "ORIGINAL"
+    # 备份存在 —— 在统一备份目录里，**不在游戏目录里**
+    bdir = l4n_mod.backup_dir()
+    assert bdir is not None
+    assert (bdir / "keep.txt").read_text(encoding="utf-8") == "ORIGINAL"
+    assert not (game / "l4n_backup").exists()
     # manifest 落盘
-    mpath = game / "l4n_backup" / "manifest.json"
+    mpath = bdir / "manifest.json"
     assert mpath.exists()
     assert json.loads(mpath.read_text(encoding="utf-8"))["files"] == manifest["files"]
 
@@ -76,7 +91,8 @@ def test_卸载还原覆盖_删除新增(tmp_path, monkeypatch):
     l4n_mod._extract_to_game(vpk, threading.Event())
 
     # 直接调用卸载核心逻辑（无 worker 包装）
-    bdir = game / "l4n_backup"
+    bdir = l4n_mod.backup_dir()
+    assert bdir is not None
     manifest = json.loads((bdir / "manifest.json").read_text(encoding="utf-8"))
     files = manifest["files"]
     for rel, kind in files.items():

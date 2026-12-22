@@ -73,6 +73,14 @@ export function SettingsPage() {
     setLaunchOptions,
     networkProxy,
     setNetworkProxy,
+    toolBackupDir,
+    toolBackupIsCustom,
+    toolBackupDefault,
+    toolBackupLegacy,
+    toolBackupLegacyInplace,
+    setToolBackupDir,
+    migrateToolBackups,
+    cleanupLegacyInplace,
     fetchSettings,
     fetchStatus,
     refreshAll,
@@ -108,6 +116,14 @@ export function SettingsPage() {
     setLaunchOptions: s.setLaunchOptions,
     networkProxy: s.networkProxy,
     setNetworkProxy: s.setNetworkProxy,
+    toolBackupDir: s.toolBackupDir,
+    toolBackupIsCustom: s.toolBackupIsCustom,
+    toolBackupDefault: s.toolBackupDefault,
+    toolBackupLegacy: s.toolBackupLegacy,
+    toolBackupLegacyInplace: s.toolBackupLegacyInplace,
+    setToolBackupDir: s.setToolBackupDir,
+    migrateToolBackups: s.migrateToolBackups,
+    cleanupLegacyInplace: s.cleanupLegacyInplace,
     fetchSettings: s.fetchSettings,
     fetchStatus: s.fetchStatus,
     refreshAll: s.refreshAll,
@@ -148,6 +164,8 @@ export function SettingsPage() {
   const [launchOptionsSaving, setLaunchOptionsSaving] = useState(false);
   const [networkProxyInput, setNetworkProxyInput] = useState(networkProxy);
   const [networkProxySaving, setNetworkProxySaving] = useState(false);
+  const [toolBackupInput, setToolBackupInput] = useState(toolBackupDir);
+  const [toolBackupSaving, setToolBackupSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [bgProcessing, setBgProcessing] = useState(false);
   // 「禁用动图」开关（性能分区）：偏好存在 localStorage 里（见 utils/animationPreference.ts），
@@ -434,6 +452,10 @@ export function SettingsPage() {
     setNetworkProxyInput(networkProxy);
   }, [networkProxy]);
 
+  useEffect(() => {
+    setToolBackupInput(toolBackupDir);
+  }, [toolBackupDir]);
+
   const handleSaveLaunchOptions = async () => {
     if (launchOptionsSaving) return;
     setLaunchOptionsSaving(true);
@@ -453,6 +475,16 @@ export function SettingsPage() {
       if (ok) showToast('网络代理已保存', 'success');
     } finally {
       setNetworkProxySaving(false);
+    }
+  };
+
+  const handleSaveToolBackup = async () => {
+    if (toolBackupSaving) return;
+    setToolBackupSaving(true);
+    try {
+      await setToolBackupDir(toolBackupInput.trim());
+    } finally {
+      setToolBackupSaving(false);
     }
   };
 
@@ -667,6 +699,90 @@ export function SettingsPage() {
               加速器若用「系统代理」方式加速 Steam，在这里填 <code>auto</code> 即可；
               也可填它的本地代理端口（例如 <code>http://127.0.0.1:7890</code>）。保存后立即生效。
             </p>
+          </div>
+        </div>
+
+        {/* 工具备份目录 Section */}
+        <div className="content-section" style={{ marginBottom: 14 }}>
+          <div className="section-header">
+            <h2>工具备份目录</h2>
+          </div>
+          <div className="settings-group">
+            <p className="settings-desc">
+              DXVK、8 人插件、L4N Mod 在安装前会把要覆盖的游戏文件备份到这里。
+              统一放一处，不再往游戏目录里丢备份文件。留空 = 用默认目录。
+            </p>
+            <div className="settings-path-row">
+              <input
+                type="text"
+                className="settings-path-input"
+                placeholder={toolBackupDefault || '例如: D:\\L4D2Backups'}
+                value={toolBackupInput}
+                onChange={(e) => setToolBackupInput(e.target.value)}
+                spellCheck={false}
+              />
+              <button
+                className="settings-btn settings-btn--primary"
+                onClick={() => void handleSaveToolBackup()}
+                disabled={toolBackupSaving}
+              >
+                {toolBackupSaving ? '保存中…' : '保存'}
+              </button>
+            </div>
+            <div className="settings-current">
+              <span className="settings-current-label">当前目录：</span>
+              <span className="settings-current-path">
+                {toolBackupDir || toolBackupDefault}
+                {toolBackupIsCustom ? '（自定义）' : '（默认）'}
+              </span>
+            </div>
+            {toolBackupLegacy.length > 0 && (
+              <div className="settings-hint settings-hint--warn" style={{ marginTop: 10 }}>
+                <div>
+                  检测到游戏目录里还有旧版遗留的备份目录（
+                  {toolBackupLegacy.map((p, i) => (
+                    <span key={p}>
+                      {i > 0 ? '、' : ''}
+                      <code>{p.split(/[\\/]/).pop()}</code>
+                    </span>
+                  ))}
+                  ）。可以把它们迁移到上面的统一目录（只复制，不删除旧目录）。
+                </div>
+                <button
+                  className="settings-btn settings-btn--secondary"
+                  style={{ marginTop: 8 }}
+                  onClick={() => void migrateToolBackups()}
+                >
+                  迁移旧备份
+                </button>
+              </div>
+            )}
+            {toolBackupLegacyInplace.length > 0 && (
+              <div className="settings-hint settings-hint--warn" style={{ marginTop: 10 }}>
+                <div>
+                  旧版 8 人插件还在游戏目录里就地留了{' '}
+                  <strong>{toolBackupLegacyInplace.length}</strong> 个{' '}
+                  <code>.l4d2bak</code> 备份（
+                  {toolBackupLegacyInplace.map((p, i) => (
+                    <span key={p}>
+                      {i > 0 ? '、' : ''}
+                      <code>{p.split(/[\\/]/).pop()}</code>
+                    </span>
+                  ))}
+                  ）。这些是软件自己生成的，可以安全删除。
+                </div>
+                <div className="settings-hint" style={{ marginTop: 6 }}>
+                  游戏或插件自带的备份（如 <code>video.bak</code>、<code>*.vcd.bak</code>）不在此列，也不会被删除。
+                </div>
+                <button
+                  className="settings-btn settings-btn--secondary"
+                  style={{ marginTop: 8 }}
+                  onClick={() => void cleanupLegacyInplace()}
+                >
+                  清理旧的就地备份
+                </button>
+              </div>
+            )}
           </div>
         </div>
 

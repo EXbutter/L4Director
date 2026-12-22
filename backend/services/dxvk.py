@@ -17,6 +17,7 @@ Windows 上用 DXVK 是个进阶玩法：把 `d3d9.dll` / `dxgi.dll` 等放进
 from __future__ import annotations
 
 import io
+import json
 import os
 import shutil
 import socket
@@ -46,9 +47,11 @@ _versions_cache: dict = {"at": 0.0, "data": []}
 _VERSIONS_TTL = 300.0
 # L4D2 是 32 位 D3D9 游戏，只需要 x32 下的这几个；装全了没坏处但别误覆盖太多。
 DXVK_DLLS = ("d3d9.dll", "dxgi.dll", "d3d11.dll", "d3d10core.dll")
+# 旧实现装完还会留下这些，备份/卸载时一并纳入（否则会残留在游戏目录里）。
+DXVK_EXTRA_FILES = ("d3d10core.dll",)
 
 _BIN_DIRNAME = "bin"
-_BACKUP_DIRNAME = "dxvk_backup"
+_BACKUP_DIRNAME = "dxvk_backup"   # 仅用于识别/清理旧版遗留在游戏目录里的备份
 
 _CONNECT_TIMEOUT = 12.0
 _READ_TIMEOUT = 30.0
@@ -118,14 +121,20 @@ _state = _State()
 
 
 def _game_dir_from_addons() -> Optional[Path]:
-    """游戏根目录：<game>/left4dead2/addons → 往上两级。"""
+    """游戏根目录：<game>/left4dead2/addons → 往上两级。
+
+    只在 addons 目录确实位于 `<game>/left4dead2/addons` 结构下时才认，
+    否则宁可返回 None 让调用方报「请先配置」，也不要猜一个错误目录去装 DLL。
+    """
     try:
         from services.data_store import get_addons_path
         ap = get_addons_path()
         if ap:
             addons = Path(ap)
-            if addons.name.lower() == "addons":
-                return addons.parent.parent
+            if addons.name.lower() == "addons" and addons.parent.name.lower() == "left4dead2":
+                game = addons.parent.parent
+                if game.is_dir():
+                    return game
     except Exception:
         pass
     return None
@@ -183,12 +192,12 @@ def _legacy_bin_dirs() -> list[Path]:
 
 
 def backup_dir() -> Optional[Path]:
-    b = install_dir()
-    if not b:
+    """DXVK 备份目录：统一放到「设置 → 备份目录」下，**不再写进游戏目录**。"""
+    from services import tool_backups
+    try:
+        return tool_backups.ensure("dxvk")
+    except Exception:
         return None
-    d = b / _BACKUP_DIRNAME
-    d.mkdir(parents=True, exist_ok=True)
-    return d
 
 
 def _find_d3d9() -> Optional[Path]:
@@ -205,15 +214,42 @@ def _find_d3d9() -> Optional[Path]:
     return None
 
 
+def _looks_like_dxvk(dll: Path) -> bool:
+    """粗判一个 d3d9.dll 是不是 DXVK（用户手动装的、没有版本标记时用）。
+
+    DXVK 的 d3d9.dll 有几 MB（实测 4~8MB），而系统/驱动自带的 d3d9.dll 通常
+    只有几百 KB。用体积做保守判断：宁可把「手动装的 DXVK」认出来，
+    也不要把系统 d3d9.dll 误当成 DXVK（后者会让卸载逻辑去动系统文件）。
+    """
+    try:
+        return dll.stat().st_size >= 2 * 1024 * 1024
+    except OSError:
+        return False
+
+
 def _installed_version() -> Optional[str]:
+    """判断「是否装了 DXVK」以及装的是哪版。
+
+    判定顺序：
+      1. 有 `dxvk_version.txt` 标记 → 以标记为准（本软件装的，最可靠）；
+      2. 没有标记但 d3d9.dll 体积像 DXVK（≥2MB）→ 视为「手动安装，版本未知」，
+         返回 'unknown'（产品要求能识别用户手动装的 DXVK）；
+      3. 否则 → 未安装。
+
+    关键：**不能只看「有没有 d3d9.dll」**——很多机器上它本来就有（驱动自带），
+    那样卸载后（原版被还原回来）会一直误报「已安装」。
+    """
     d3d9 = _find_d3d9()
     if not d3d9:
         return None
     marker = d3d9.parent / "dxvk_version.txt"
-    try:
-        return marker.read_text(encoding="utf-8").strip() or "unknown"
-    except Exception:
-        return "unknown"
+    if marker.exists():
+        try:
+            return marker.read_text(encoding="utf-8").strip() or "unknown"
+        except Exception:
+            return "unknown"
+    # 无标记：只有体积像 DXVK 才认（避免把系统 d3d9.dll 当成本软件装的）
+    return "unknown" if _looks_like_dxvk(d3d9) else None
 
 
 def refresh_installed():
@@ -275,10 +311,10 @@ def _fetch_versions(force: bool = False) -> list[dict]:
     return out
 
 
-def list_versions() -> dict:
-    """版本列表（只读，前端填下拉）。"""
+def list_versions(force: bool = False) -> dict:
+    """版本列表（前端下拉用）。force=True 时跳过缓存，重新拉 GitHub。"""
     try:
-        vs = _fetch_versions()
+        vs = _fetch_versions(force=force)
         _state.set(versions=vs)
         if not _state.snapshot()["selected_version"] and vs:
             _state.set(selected_version=vs[0]["version"])
@@ -301,6 +337,9 @@ def _version_meta(version: str) -> dict:
 
     版本为空时回落到**列表里最新的一版**：`selected_version` 为 None 时
     直接拼 URL 会得到 `.../download/v/dxvk-.tar.gz` 这种必然 404 的链接。
+
+    注意：如果选中的是「本地已装、但远程列表里没有」的占位版本，这里**不能**
+    静默回落到最新版（那会把用户的高版本降级）。这种情况直接报错，让界面说清楚。
     """
     vs = _fetch_versions()
     if not vs:
@@ -309,6 +348,10 @@ def _version_meta(version: str) -> dict:
         version = vs[0]["version"]
     for v in vs:
         if v["version"] == version or v["tag"] == version:
+            if v.get("local_only"):
+                raise RuntimeError(
+                    f"版本 {version} 是本地已安装的版本，远程列表里没有它，无法重新下载"
+                )
             return {"tag": v["tag"], "filename": v["url"].rsplit("/", 1)[-1], "url": v["url"]}
     v = vs[0]
     print(f"[DXVK] 版本 {version!r} 不在列表里，回落到最新 {v['version']}")
@@ -360,35 +403,94 @@ def _extract_dlls(archive_path: Path, version: str, cancel=None) -> list[tuple[s
     return out
 
 
+# 备份清单文件：记录「备份时哪些文件原本存在」，卸载时据此还原/删除。
+# 没有这份清单就只能靠猜（旧实现：备份里没有的 DLL 一律删掉），
+# 一旦当初某个 DLL 本来不存在、后来被别的东西放进去，就会被误删。
+_BACKUP_MANIFEST = "backup_manifest.json"
+
+
 def _backup_existing(target_dir: Path) -> int:
-    """把目标目录里会被覆盖的同名 DLL 先备份。返回备份的文件数。"""
+    """把目标目录里会被 DXVK 覆盖的同名文件先备份到统一备份目录。
+
+    返回备份的文件数。与旧实现的区别：
+      * 备份位置改为 `设置 → 备份目录/dxvk/`，不再往游戏目录里塞；
+      * 备份的是 **DXVK_DLLS 全集里所有已存在的文件**（含 d3d10core.dll），
+        保证卸载时能完整还原；
+      * 额外写 `backup_manifest.json` 记录「本次覆盖前哪些文件存在」，
+        卸载时以它为准：清单里有的还原、没有的删除。
+    """
     _state.set(phase="backup")
-    bdir = target_dir / _BACKUP_DIRNAME
+    bdir = backup_dir()
+    if not bdir:
+        raise RuntimeError("无法确定备份目录")
     bdir.mkdir(parents=True, exist_ok=True)
+
+    existed: list[str] = []
     n = 0
     for name in DXVK_DLLS:
         src = target_dir / name
-        if src.exists():
-            dst = bdir / name
-            shutil.copy2(src, dst)
+        if src.exists() and src.is_file():
+            shutil.copy2(src, bdir / name)
+            existed.append(name)
             n += 1
+
+    # 记录清单（含安装目标路径，便于跨游戏目录迁移后仍能对上）
+    manifest = {
+        "target_dir": str(target_dir),
+        "created_at": time.time(),
+        "existed": existed,
+    }
+    try:
+        (bdir / _BACKUP_MANIFEST).write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    except OSError as e:
+        print(f"[DXVK] 写备份清单失败（不影响本次安装）：{e}")
     return n
 
 
+def _read_backup_manifest() -> Optional[dict]:
+    bdir = backup_dir()
+    if not bdir:
+        return None
+    p = bdir / _BACKUP_MANIFEST
+    if not p.exists():
+        return None
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
 def _restore_backup(target_dir: Path) -> int:
-    """卸载：用备份覆盖回原文件（没有备份的 DLL 直接删除，表示本来就是 DXVK 新增的）。"""
-    bdir = target_dir / _BACKUP_DIRNAME
+    """卸载：用备份还原原文件；备份清单里没有的（= DXVK 新增的）直接删除。
+
+    有清单就以清单为准；没有清单（旧版安装留下的）回落到旧行为：
+    有备份的还原，没备份的删除。
+
+    注意：`target_dir` 可能不存在（旧版遗留位置被用户删了），此时**跳过**，
+    不能抛异常 —— 否则整个卸载流程会中断，`installed` 状态也来不及复位。
+    """
+    if not target_dir or not target_dir.is_dir():
+        return 0
+    bdir = backup_dir()
+    if not bdir:
+        return 0
+    manifest = _read_backup_manifest()
+    existed = manifest.get("existed") if manifest else None
     n = 0
     for name in DXVK_DLLS:
         target = target_dir / name
         backup = bdir / name
-        if backup.exists():
+        if backup.exists() and (existed is None or name in existed):
             # 还原前先原子替换
             tmp = target.with_suffix(".restore.tmp")
             shutil.copy2(backup, tmp)
             tmp.replace(target)
             n += 1
         elif target.exists():
+            # 清单说原本没有这个文件 → DXVK 新增的，删掉
             target.unlink()
     return n
 
@@ -496,20 +598,47 @@ def status() -> dict:
 
 
 def tool_info() -> dict:
-    """工具卡片元信息 + 当前状态 + 目标路径。"""
+    """工具卡片元信息 + 当前状态 + 目标路径 + 动态版本列表。
+
+    版本列表以前只在 `/api/tools/dxvk/versions` 里返回，`tool_info` 拉了却丢掉，
+    于是首屏 `versions` 永远是空、下拉不出现，看起来像「版本是写死的」。
+    现在把列表直接带进返回值，打开工具页就有。
+    """
     # 每次查询都重新探测磁盘上的安装状态：用户手动装/删了 DXVK 后，
     # 不重启软件也能在界面看到（内存里的 installed 只在安装/卸载时更新）。
     refresh_installed()
     b = install_dir()
-    # 版本列表（缓存；失败不阻塞主信息）
-    try:
-        _fetch_versions()
-    except Exception:
-        pass
+
+    versions: list[dict] = []
+    versions_error: Optional[str] = None
+    # 只用缓存，不在这里打 GitHub：tool_info 是 1 秒轮询的接口，
+    # 每次请求都联网会让工具页卡顿。真正拉列表是用户点开下拉时
+    # 走 `/api/tools/dxvk/versions?force=1`。
+    cached = _versions_cache.get("data") or []
+    if cached:
+        versions = list(cached)
+    _state.set(versions=versions)
+
+    installed_ver = _state.snapshot().get("installed")
+    # 已装版本不在远程列表里（比如手动装了更新的 3.x，而 API 暂时没返回）时，
+    # 补一条占位项，避免下拉里看不到当前版本、误以为是别的版本。
+    if installed_ver and installed_ver not in ("unknown", None):
+        if not any(v.get("version") == installed_ver for v in versions):
+            versions = [{"tag": f"v{installed_ver}", "version": installed_ver,
+                         "url": "", "size": 0, "local_only": True}] + versions
+
+    selected = _state.snapshot().get("selected_version")
+    if not selected and versions:
+        selected = versions[0]["version"]
+        _state.set(selected_version=selected)
+
     return {
         "game_dir": str(game_dir()) if game_dir() else None,
         "bin_dir": str(b) if b else None,
         "backup_dir": str(backup_dir()) if backup_dir() else None,
         "version": DXVK_VERSION,
+        "versions": versions,
+        "versions_error": versions_error,
+        "selected_version": selected,
         **status(),
     }

@@ -66,7 +66,13 @@ check_true('配置里包含 sv_allow_lobby_connect_only 0', 'sv_allow_lobby_conn
 check_true('配置里包含 sv_maxplayers 8', 'sv_maxplayers 8' in cfg_text)
 check_true('配置里包含 sv_force_unreserved 1', 'sv_force_unreserved 1' in cfg_text)
 check_true('用户原有配置被保留', 'echo "my own config"' in cfg_text)
-check_true('生成了备份文件', (CFG / 'autoexec.cfg.l4d2bak').exists())
+# v1.4.1：备份统一到「设置 → 备份目录」，按相对游戏目录的结构存放，不再就地留 .l4d2bak
+_bdir = ep.backup_dir()
+check_true('备份落到统一备份目录（不在游戏目录里）', _bdir is not None and _bdir != (CFG / 'autoexec.cfg').parent)
+check_true('生成了备份文件',
+           bool(_bdir) and any(p.name == 'autoexec.cfg' for p in _bdir.rglob('*')))
+check_true('游戏目录里不再留 .l4d2bak',
+           not any(p.name.endswith('.l4d2bak') for p in (CFG).rglob('*')))
 # 标记必须是纯 ASCII：UTF-8 中文注释会被 L4D2 引擎当命令执行（Unknown command "===="）
 check_true('标记是纯 ASCII（无中文）', ep._BEGIN_MARK.isascii() and ep._END_MARK.isascii())
 raw_bytes = (CFG / 'autoexec.cfg').read_bytes()
@@ -101,7 +107,9 @@ check_true('全新写入含配置', 'sv_allow_lobby_connect_only 0' in ep._read_
 vpk = ADDONS / '2539311505.vpk'
 vpk.write_bytes(b'FAKE_VPK')
 ep._backup_file(vpk)
-check_true('VPK 备份存在', (ADDONS / '2539311505.vpk.l4d2bak').exists())
+_bdir2 = ep.backup_dir()
+check_true('VPK 备份存在（统一备份目录）',
+           bool(_bdir2) and any(p.name == '2539311505.vpk' for p in _bdir2.rglob('*')))
 
 # ── 5. SourceMod 解压安装（离线，用假 zip 模拟官方包结构）──────────────────
 # 官方 windows zip 根目录就是 addons/ 和 cfg/

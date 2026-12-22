@@ -442,6 +442,20 @@ interface AppState {
   networkProxy: string;
   /** 保存网络代理，返回是否成功 */
   setNetworkProxy: (value: string) => Promise<boolean>;
+  /** 工具备份目录（DXVK / 8 人插件 / L4N 共用）；空串 = 用默认目录 */
+  toolBackupDir: string;
+  toolBackupIsCustom: boolean;
+  toolBackupDefault: string;
+  /** 游戏目录里残留的旧备份目录（待迁移） */
+  toolBackupLegacy: string[];
+  /** 旧版就地留下的 `<file>.l4d2bak`（只含我们自造的，第三方备份不列） */
+  toolBackupLegacyInplace: string[];
+  /** 保存工具备份目录，返回是否成功 */
+  setToolBackupDir: (path: string) => Promise<boolean>;
+  /** 把游戏目录里的旧备份迁移到统一备份目录 */
+  migrateToolBackups: () => Promise<boolean>;
+  /** 清理旧版就地备份（只删我们自造的 .l4d2bak） */
+  cleanupLegacyInplace: () => Promise<boolean>;
   toggleMod: (modName: string, path?: string) => Promise<void>;
   /** 给缺 addoninfo.txt 的本地 Mod 补一份（会重写该 vpk，重建后逐条目校验）。 */
   addAddoninfo: (modName: string, path?: string) => Promise<boolean>;
@@ -702,7 +716,7 @@ export interface DxvkState {
   downloaded: number;
   total: number;
   error: string | null;
-  versions: { tag: string; version: string; url: string; size: number; published_at: string }[];
+  versions: { tag: string; version: string; url: string; size: number; published_at?: string; local_only?: boolean }[];
   selected_version: string | null;
   speed_testing: boolean;
   speed_result: { ok: boolean; speed_mbps: number; bytes_fetched: number; elapsed_ms: number; error: string | null } | null;
@@ -713,6 +727,8 @@ export interface DxvkInfo extends DxvkState {
   bin_dir: string | null;
   backup_dir: string | null;
   version: string;
+  /** 版本列表拉取失败的原因（成功时为 null） */
+  versions_error?: string | null;
 }
 
 /**
@@ -1144,6 +1160,11 @@ export const useStore = create<AppState>((set, get) => ({
   addonsPath: null,
   launchOptions: '',
   networkProxy: '',
+  toolBackupDir: '',
+  toolBackupIsCustom: false,
+  toolBackupDefault: '',
+  toolBackupLegacy: [],
+  toolBackupLegacyInplace: [],
   loading: false,
   error: null,
   background: loadBackground(),
@@ -2341,12 +2362,20 @@ export const useStore = create<AppState>((set, get) => ({
   },
   fetchDxvkVersions: async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/tools/dxvk/versions`);
+      // 打开下拉时才调用：force=1 让后端跳过 5 分钟缓存，保证看到的是最新版本
+      const res = await fetch(`${API_BASE}/api/tools/dxvk/versions?force=1`);
       if (!res.ok) return;
       const data = await res.json();
       const current = get().dxvkInfo;
       if (current) {
-        set({ dxvkInfo: { ...current, versions: data.versions || [], selected_version: data.versions?.[0]?.version || current.selected_version } });
+        set({
+          dxvkInfo: {
+            ...current,
+            versions: data.versions || [],
+            versions_error: data.error ?? null,
+            selected_version: current.selected_version || data.versions?.[0]?.version || null,
+          },
+        });
       }
     } catch {
       /* ignore */
@@ -2528,6 +2557,22 @@ export const useStore = create<AppState>((set, get) => ({
         networkProxy: typeof data.network_proxy === 'string' ? data.network_proxy : '',
         error: null,
       });
+      // 工具备份目录单独一个接口（含默认值 / 是否自定义 / 旧备份位置）
+      try {
+        const r2 = await fetch(`${API_BASE}/api/settings/tool-backup`);
+        if (r2.ok) {
+          const tb = await r2.json();
+          set({
+            toolBackupDir: typeof tb.tool_backup_dir === 'string' ? tb.tool_backup_dir : '',
+            toolBackupIsCustom: !!tb.is_custom,
+            toolBackupDefault: typeof tb.default_dir === 'string' ? tb.default_dir : '',
+            toolBackupLegacy: Array.isArray(tb.legacy_dirs) ? tb.legacy_dirs : [],
+            toolBackupLegacyInplace: Array.isArray(tb.legacy_inplace) ? tb.legacy_inplace : [],
+          });
+        }
+      } catch {
+        /* 备份目录信息拿不到不影响设置页其它部分 */
+      }
     } catch (e) {
       set({ error: '无法连接到后端服务' });
     }
@@ -2615,6 +2660,69 @@ export const useStore = create<AppState>((set, get) => ({
       return true;
     } catch {
       showToast('保存启动参数失败：无法连接到后端服务', 'error');
+      return false;
+    }
+  },
+
+  setToolBackupDir: async (path) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/settings/tool-backup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path }),
+      });
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        showToast(data.detail || '保存备份目录失败', 'error');
+        return false;
+      }
+      set({
+        toolBackupDir: typeof data.root === 'string' ? data.root : path,
+        toolBackupIsCustom: !!data.is_custom,
+      });
+      showToast('备份目录已保存', 'success');
+      return true;
+    } catch {
+      showToast('保存备份目录失败：无法连接到后端服务', 'error');
+      return false;
+    }
+  },
+
+  migrateToolBackups: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/settings/tool-backup/migrate`, { method: 'POST' });
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        showToast(data.detail || '迁移备份失败', 'error');
+        return false;
+      }
+      const moved = Array.isArray(data.moved) ? data.moved : [];
+      const files = moved.reduce((n: number, m: any) => n + (m?.files || 0), 0);
+      showToast(moved.length ? `已迁移 ${files} 个备份文件到统一目录` : '没有需要迁移的旧备份', 'success');
+      await get().fetchSettings();
+      return true;
+    } catch {
+      showToast('迁移备份失败：无法连接到后端服务', 'error');
+      return false;
+    }
+  },
+
+  cleanupLegacyInplace: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/settings/tool-backup/cleanup-inplace`, {
+        method: 'POST',
+      });
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) {
+        showToast(data.detail || '清理旧备份失败', 'error');
+        return false;
+      }
+      const removed = Array.isArray(data.removed) ? data.removed : [];
+      showToast(removed.length ? `已清理 ${removed.length} 个旧备份文件` : '没有需要清理的旧备份', 'success');
+      await get().fetchSettings();
+      return true;
+    } catch {
+      showToast('清理旧备份失败：无法连接到后端服务', 'error');
       return false;
     }
   },

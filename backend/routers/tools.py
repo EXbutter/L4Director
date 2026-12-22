@@ -14,9 +14,9 @@ def dxvk_info():
 
 
 @router.get("/api/tools/dxvk/versions")
-def dxvk_versions():
-    """DXVK 可安装版本列表。"""
-    return dxvk.list_versions()
+def dxvk_versions(force: int = 0):
+    """DXVK 可安装版本列表（force=1 跳过缓存，打开下拉时用）。"""
+    return dxvk.list_versions(force=bool(force))
 
 
 @router.post("/api/tools/dxvk/select-version")

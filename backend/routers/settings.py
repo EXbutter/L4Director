@@ -123,6 +123,143 @@ def get_steam_key():
     return wb().key_status()
 
 
+# ── 工具备份目录（DXVK / 8 人插件 / L4N 共用）────────────────────────────
+@router.get("/api/settings/tool-backup")
+def get_tool_backup():
+    """当前工具备份目录 + 默认目录 + 是否自定义 + 游戏目录里的旧备份（待迁移）。"""
+    from pathlib import Path as _Path
+
+    from services import tool_backups
+
+    root = tool_backups.root_dir()
+    game = None
+    try:
+        ap = app_state.scanner.get_addons_path()
+        if ap:
+            g = _Path(ap).parent.parent
+            if g.is_dir():
+                game = g
+    except Exception:
+        game = None
+    legacy = tool_backups.legacy_dirs(game)
+    # 旧版就地备份（我们自造的 .l4d2bak）：只列白名单，第三方/游戏自带的不列
+    addons = None
+    cfg = None
+    if game is not None:
+        addons = game / "left4dead2" / "addons"
+        cfg = game / "left4dead2" / "cfg" / "autoexec.cfg"
+    inplace = [str(p) for p in tool_backups.legacy_inplace_backups(addons)]
+    if cfg:
+        p = cfg.with_name(cfg.name + tool_backups._LEGACY_INPLACE_SUFFIX)
+        if p.is_file():
+            inplace.append(str(p))
+    return {
+        "tool_backup_dir": str(root),
+        "is_custom": tool_backups.is_custom(),
+        "default_dir": str(tool_backups.default_root()),
+        "legacy_dirs": [str(p) for p in legacy],
+        "legacy_inplace": inplace,
+    }
+
+
+@router.post("/api/settings/tool-backup")
+def set_tool_backup(payload: dict):
+    """保存工具备份目录（空 = 恢复默认）。会先验证目录可写。"""
+    from services import tool_backups
+    result = tool_backups.set_root(str((payload or {}).get("path") or ""))
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error") or "备份目录不可用")
+    return {"status": "ok", **result, "is_custom": tool_backups.is_custom()}
+
+
+@router.post("/api/settings/tool-backup/open")
+def open_tool_backup(payload: dict):
+    """在资源管理器里打开备份目录（tool 为空 = 根目录）。"""
+    from services import tool_backups
+    tool = str((payload or {}).get("tool") or "").strip() or None
+    if tool and tool not in ("dxvk", "eight_players", "l4n"):
+        raise HTTPException(status_code=400, detail="未知工具")
+    result = tool_backups.open_dir(tool)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error") or "无法打开目录")
+    return result
+
+
+@router.post("/api/settings/tool-backup/migrate")
+def migrate_tool_backups():
+    """把游戏目录里遗留的旧备份搬进统一备份目录（只复制，不删旧目录）。"""
+    from pathlib import Path as _Path
+
+    from services import tool_backups
+
+    game = None
+    try:
+        ap = app_state.scanner.get_addons_path()
+        if ap:
+            g = _Path(ap).parent.parent
+            if g.is_dir():
+                game = g
+    except Exception:
+        game = None
+    if game is None:
+        raise HTTPException(status_code=400, detail="还没配置 Addons 目录，找不到游戏目录")
+    result = tool_backups.migrate_legacy(game, remove_old=False)
+    if not result.get("ok") and not result.get("moved"):
+        raise HTTPException(status_code=400, detail="; ".join(result.get("errors") or ["迁移失败"]))
+    return {"status": "ok", **result}
+
+
+@router.get("/api/settings/tool-backup/legacy-inplace")
+def get_legacy_inplace():
+    """列出旧版**就地**备份（我们自造的 `<file>.l4d2bak`），供设置页提示清理。
+
+    只列白名单内的，不扫第三方/游戏自带的 .bak。
+    """
+    from pathlib import Path as _Path
+
+    from services import tool_backups
+
+    addons = None
+    cfg = None
+    try:
+        ap = app_state.scanner.get_addons_path()
+        if ap:
+            addons = _Path(ap)
+            cfg = addons.parent / "cfg" / "autoexec.cfg"
+    except Exception:
+        pass
+    files = [str(p) for p in tool_backups.legacy_inplace_backups(addons)]
+    if cfg:
+        p = _Path(str(cfg) + tool_backups._LEGACY_INPLACE_SUFFIX)
+        if p.is_file():
+            files.append(str(p))
+    return {"files": files, "count": len(files)}
+
+
+@router.post("/api/settings/tool-backup/cleanup-inplace")
+def cleanup_legacy_inplace():
+    """清理旧版就地备份（**只删我们白名单内的自造文件**，第三方备份不动）。"""
+    from pathlib import Path as _Path
+
+    from services import tool_backups
+
+    addons = None
+    cfg = None
+    try:
+        ap = app_state.scanner.get_addons_path()
+        if ap:
+            addons = _Path(ap)
+            cfg = addons.parent / "cfg" / "autoexec.cfg"
+    except Exception:
+        pass
+    if addons is None:
+        raise HTTPException(status_code=400, detail="还没配置 Addons 目录")
+    result = tool_backups.cleanup_legacy_inplace(addons, cfg)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail="; ".join(result.get("errors") or ["清理失败"]))
+    return {"status": "ok", **result}
+
+
 @router.post("/api/settings/steam-key")
 def set_steam_key(payload: dict):
     """保存 key（空字符串 = 清除）。保存前先验一次，避免存进去一个无效 key。"""

@@ -53,8 +53,11 @@ GAME = ROOT / 'Left 4 Dead 2'
 GAME.mkdir(parents=True)
 (GAME / 'left4dead2.exe').write_bytes(b'fake-exe')
 
-# 游戏根目录里放一个「用户原有」的 d3d9.dll，安装时应被备份、卸载应还原
-orig_d3d9 = b'ORIGINAL_D3D9'
+# 游戏根目录里放一个「用户原有」的 d3d9.dll，安装时应被备份、卸载应还原。
+# 体积做 ≥2MB：真实 DXVK 的 d3d9.dll 有 4~8MB，而本软件用「体积像不像 DXVK」
+# 来判断「用户手动装过 DXVK 但没有版本标记」的情况。太小的假文件会被正确判成
+# 「不是 DXVK」，那样这条用例就测不到目标行为了。
+orig_d3d9 = b'ORIGINAL_D3D9' + b'\0' * (2 * 1024 * 1024)
 (GAME / 'd3d9.dll').write_bytes(orig_d3d9)
 
 # 构造一个合法的 tar.gz，只含 x32 下的 DLL（再夹一个无关文件与一个 x64 文件）
@@ -98,7 +101,8 @@ check('dxgi.dll 已写入', (GAME / 'dxgi.dll').read_bytes(), b'DXVK_DXGI')
 check_true('版本标记文件已写', (GAME / 'dxvk_version.txt').exists())
 
 # ── 2. 备份：用户原有 d3d9.dll 被备份下来 ─────────────────────────────
-backup = GAME / 'dxvk_backup' / 'd3d9.dll'
+backup = dxvk.backup_dir() / 'd3d9.dll'
+check_true('备份目录不在游戏目录里（统一到设置备份目录）', dxvk.backup_dir() != GAME / 'dxvk_backup')
 check_true('原有 d3d9.dll 已被备份', backup.exists())
 check('备份内容 = 原文件', backup.read_bytes(), orig_d3d9)
 

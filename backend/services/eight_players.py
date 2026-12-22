@@ -166,6 +166,13 @@ _state = _State()
 
 # ── 路径 ──────────────────────────────────────────────────────────────────
 def game_dir() -> Optional[Path]:
+    """游戏根目录（left4dead2.exe 所在目录）。
+
+    顺序：显式环境变量 → 设置里的 addons 路径（唯一真源，见
+    `data_store.get_addons_path`）→ Steam 库自动探测。
+    注意 addons 必须形如 `<game>/left4dead2/addons` 才认，避免把
+    「随便一个叫 addons 的目录」当成游戏目录、把插件装错地方。
+    """
     env = os.environ.get("L4D2_GAME_DIR")
     if env and Path(env).is_dir():
         return Path(env)
@@ -174,8 +181,10 @@ def game_dir() -> Optional[Path]:
         ap = get_addons_path()
         if ap:
             addons = Path(ap)
-            if addons.name.lower() == "addons":
-                return addons.parent.parent
+            if addons.name.lower() == "addons" and addons.parent.name.lower() == "left4dead2":
+                game = addons.parent.parent
+                if game.is_dir():
+                    return game
     except Exception:
         pass
     try:
@@ -400,10 +409,41 @@ class _Cancelled(Exception):
 
 
 # ── 配置写入 ──────────────────────────────────────────────────────────────
-def _backup_file(path: Path) -> Path:
-    b = path.with_suffix(path.suffix + ".l4d2bak")
-    shutil.copy2(path, b)
-    return b
+def backup_dir() -> Optional[Path]:
+    """8 人插件备份目录：统一放到「设置 → 备份目录」下，不再就地留 `.l4d2bak`。"""
+    from services import tool_backups
+    try:
+        return tool_backups.ensure("eight_players")
+    except Exception:
+        return None
+
+
+def _backup_file(path: Path) -> Optional[Path]:
+    """备份一个将被覆盖的文件到统一备份目录，**保持相对游戏目录的结构**。
+
+    以前是在原地生成 `<file>.l4d2bak`，结果游戏目录里散落一堆 `.l4d2bak`，
+    卸载时也很难判断哪些是软件留的。现在统一落到
+    `<备份目录>/eight_players/<相对路径>`，并可据此精确还原。
+    """
+    bdir = backup_dir()
+    if bdir is None:
+        return None
+    try:
+        g = game_dir()
+        if g:
+            try:
+                rel = path.resolve().relative_to(g.resolve())
+            except ValueError:
+                rel = Path(path.name)
+        else:
+            rel = Path(path.name)
+        dst = bdir / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, dst)
+        return dst
+    except (OSError, shutil.Error) as e:
+        print(f"[8P] 备份 {path} 失败（继续安装）：{e}")
+        return None
 
 
 # autoexec.cfg 用单字节编码读写。

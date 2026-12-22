@@ -88,6 +88,9 @@ class AppSettings:
     # 用户自定义的 L4D2 启动参数（空格分隔的原文），加在 -insecure 之后原样传给游戏。
     # 空串 = 用默认启动；只加键，不影响既有 data.json 结构。
     launch_options: str = ""
+    # 工具备份目录（DXVK / 8 人插件 / L4N 的备份都放这里）。
+    # None/空 = 用默认位置（用户目录下的 tool_backups）。**不再往游戏目录里丢备份**。
+    tool_backup_dir: Optional[str] = None
 
 
 @dataclass
@@ -1185,11 +1188,53 @@ def set_prefs_dirty(value: bool):
         _write_data_raw(data)
 
 
+def _read_config_json() -> dict:
+    """读历史遗留的 config.json（addons 路径 / steam key 等）。
+
+    该文件是早期版本的独立配置，规格（docs-internal/07 第五节）里写明
+    「读取优先级高于 data.json」。这里只读不写。
+    """
+    try:
+        cfg = _CACHE_DIR / 'config.json'
+        if cfg.exists():
+            loaded = json.loads(cfg.read_text(encoding='utf-8'))
+            return loaded if isinstance(loaded, dict) else {}
+    except Exception:
+        pass
+    return {}
+
+
 def get_addons_path() -> Optional[str]:
-    """Get configured addons path from settings."""
+    """**唯一的 addons 路径真源**（扫描器、工具页、下载器都走这里）。
+
+    历史坑：设置页保存路径时只写 `config.json`（扫描器读它），而工具页
+    （DXVK / 8 人插件 / L4N）与下载器读的是 `data.json.settings.addons_path`。
+    两边不同源 → data.json 里没有该键时工具拿到 None，静默回落到「扫 Steam 库」，
+    于是「工具把 Mod 装到了另一个游戏目录」。
+
+    现在的口径（与 07 规格一致）：config.json 优先，data.json 兜底。
+    """
+    cfg_path = _read_config_json().get('addons_path')
+    if cfg_path:
+        return cfg_path
     return get_setting('addons_path')
 
 
 def set_addons_path(path: str):
-    """Set addons path in settings."""
+    """保存 addons 路径：**两个来源一起写**，避免再次分叉。"""
     set_setting('addons_path', path)
+    # config.json 也要同步（扫描器启动时优先从它恢复；老用户升级后两边一致）
+    try:
+        cfg_path = _CACHE_DIR / 'config.json'
+        data = _read_config_json()
+        data['addons_path'] = path
+        data['updated_at'] = datetime.now().isoformat()
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cfg_path.with_name(cfg_path.name + '.tmp')
+        with open(tmp, 'w', encoding='utf-8') as fh:
+            fh.write(json.dumps(data, ensure_ascii=False, indent=2))
+            fh.flush()
+            os.fsync(fh.fileno())
+        tmp.replace(cfg_path)
+    except OSError as e:
+        print(f"[Config] 同步 addons 路径到 config.json 失败：{e}")

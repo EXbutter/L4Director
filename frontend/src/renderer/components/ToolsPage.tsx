@@ -63,14 +63,29 @@ function VersionSelect({
   selected,
   installedVersion,
   onSelect,
+  onOpen,
+  loading,
+  error,
 }: {
-  versions: { version: string; tag: string; size: number }[];
+  versions: { version: string; tag: string; size: number; local_only?: boolean }[];
   selected: string | null;
   installedVersion?: string | null;
   onSelect: (version: string) => void;
+  /** 打开下拉时才去后端拉最新列表（避免打开工具页就打 GitHub） */
+  onOpen?: () => void;
+  loading?: boolean;
+  error?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+
+  const handleToggle = () => {
+    setOpen((v) => {
+      const next = !v;
+      if (next) onOpen?.();
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -88,8 +103,9 @@ function VersionSelect({
     };
   }, [open]);
 
-  if (versions.length === 0) return null;
-  const current = selected || versions[0].version;
+  // 列表还没拉到但能打开（用户点了就会去拉）——不要因为空列表整块消失
+  if (versions.length === 0 && !onOpen) return null;
+  const current = selected || versions[0]?.version || '';
 
   return (
     <div className="tool-version">
@@ -99,17 +115,33 @@ function VersionSelect({
           <button
             type="button"
             className={`tool-dd__btn${open ? ' is-open' : ''}`}
-            onClick={() => setOpen((v) => !v)}
+            onClick={handleToggle}
             aria-haspopup="listbox"
             aria-expanded={open}
           >
-            <span>{current}{(() => { const v = versions.find((x) => x.version === current); return v?.size ? `（${fmtBytes(v.size)}）` : ''; })()}</span>
+            <span>
+              {current || (loading ? '获取中…' : '选择版本')}
+              {(() => {
+                const v = versions.find((x) => x.version === current);
+                return v?.size ? `（${fmtBytes(v.size)}）` : '';
+              })()}
+            </span>
             <svg className="tool-dd__arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="12" height="12">
               <path d="M6 9l6 6 6-6" />
             </svg>
           </button>
           {open && (
             <div className="tool-dd__menu" role="listbox">
+              {loading && versions.length === 0 && (
+                <div className="tool-dd__opt" aria-disabled="true">
+                  <span>正在获取最新版本…</span>
+                </div>
+              )}
+              {!loading && versions.length === 0 && (
+                <div className="tool-dd__opt" aria-disabled="true">
+                  <span>{error ? `获取失败：${error}` : '没有可用版本'}</span>
+                </div>
+              )}
               {versions.map((v) => {
                 const on = v.version === current;
                 const isInstalled = v.version === installedVersion;
@@ -165,10 +197,10 @@ function EightPlayersCard() {
 
   useEffect(() => {
     void fetchEightPlayers();
-    void fetchEightPlayersVersions();
+    // 版本列表等用户点开下拉再拉（onOpen），不在挂载时打 GitHub
     const id = window.setInterval(() => void fetchEightPlayers(), 1000);
     return () => window.clearInterval(id);
-  }, [fetchEightPlayers, fetchEightPlayersVersions]);
+  }, [fetchEightPlayers]);
 
   const info = eightPlayersInfo;
   const busy = !!info?.busy;
@@ -266,6 +298,10 @@ function EightPlayersCard() {
           </div>
         ) : (
           <>
+            {/* 明确显示「按设置里的游戏目录」装到哪里，避免用户怀疑装错盘 */}
+            <div className="tool-card__path" title={info?.game_dir || ''}>
+              游戏目录：{info?.game_dir || '未知'}
+            </div>
             <div className="tool-card__path" title={info?.vpk_path || ''}>
               {info?.vpk_path}
             </div>
@@ -282,6 +318,7 @@ function EightPlayersCard() {
               selected={info?.selected_version || null}
               installedVersion={smVersion}
               onSelect={(v) => void selectEightPlayersVersion(v)}
+              onOpen={() => void fetchEightPlayersVersions()}
             />
           </>
         )}
@@ -376,12 +413,13 @@ function DxvkCard() {
   );
 
   // 挂载时拉一次，之后 1s 轮询（后端状态是内存态，只有 busy 时才有变化，轮询开销极低）
+  // 版本列表**不在这里拉**：等用户点开「版本」下拉时再拉（见 VersionSelect 的 onOpen），
+  // 避免一进工具页就打 GitHub API。
   useEffect(() => {
     void fetchDxvk();
-    void fetchDxvkVersions();
     const id = window.setInterval(() => void fetchDxvk(), 1000);
     return () => window.clearInterval(id);
-  }, [fetchDxvk, fetchDxvkVersions]);
+  }, [fetchDxvk]);
 
   const info = dxvkInfo;
   const busy = !!info?.busy;
@@ -466,9 +504,14 @@ function DxvkCard() {
             找不到游戏根目录（left4dead2.exe 所在目录），请先在「设置」里配置 Addons 目录。
           </div>
         ) : (
-          <div className="tool-card__path" title={info?.bin_dir || ''}>
-            {info?.bin_dir}
-          </div>
+          <>
+            <div className="tool-card__path" title={info?.game_dir || ''}>
+              游戏目录：{info?.game_dir || '未知'}
+            </div>
+            <div className="tool-card__path" title={info?.bin_dir || ''}>
+              DLL 落点：{info?.bin_dir}
+            </div>
+          </>
         )}
 
         <VersionSelect
@@ -476,6 +519,8 @@ function DxvkCard() {
           selected={info?.selected_version || null}
           installedVersion={installed}
           onSelect={(v) => void selectDxvkVersion(v)}
+          onOpen={() => void fetchDxvkVersions()}
+          error={info?.versions_error ?? null}
         />
 
         {busy && (
@@ -631,7 +676,7 @@ function L4nCard() {
           </div>
         ) : (
           <div className="tool-card__path" title={info?.game_dir || ''}>
-            {info?.game_dir}
+            游戏目录：{info?.game_dir}
             {installed && info?.file_count ? ` · 已写入 ${info.file_count} 个文件` : ''}
           </div>
         )}
