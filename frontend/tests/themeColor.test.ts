@@ -90,17 +90,11 @@ describe('预设色卡', () => {
     }
   })
 
-  it('已知偏差：graphite 低于规格下限 0.13（暗色下会被提亮，色卡与界面略有出入）', () => {
-    // 规格要求 0.13~0.30，但 graphite #475569 实测 0.089。
-    // 这不是测试写错：accentFill 在暗色下会把它提到 0.12，于是色卡上的石墨
-    // 比界面里的石墨更深一点。改成合法色值（如 #64748b）或放宽规格都需要产品决策，
-    // 这里先把现状钉住，避免有人「顺手」改了色值却没人发现偏差消失/变大。
-    const graphite = ACCENT_PRESETS.find((p) => p.key === 'graphite')
-    expect(graphite).toBeDefined()
-    expect(relativeLuminance(graphite!.color)).toBeLessThan(0.13)
-    // 其余五档都满足下限
+  it('六档预设相对亮度都不低于 0.13（否则暗色下会被提亮，色卡与界面不一致）', () => {
+    // 历史：graphite #475569 实测 0.089 < 下限，暗色下被 accentFill 提到 0.12，
+    // 色卡与界面略有出入。v1.4.1 已把它改成 #64748b（≈0.17），六档全部合规。
     const below = ACCENT_PRESETS.filter((p) => relativeLuminance(p.color) < 0.13)
-    expect(below.map((p) => p.key)).toEqual(['graphite'])
+    expect(below.map((p) => p.key)).toEqual([])
   })
 
   it('默认主色是第一档', () => {

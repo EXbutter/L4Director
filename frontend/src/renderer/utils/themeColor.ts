@@ -23,7 +23,7 @@ export interface AccentPreset {
 export const ACCENT_PRESETS: AccentPreset[] = [
   { key: 'launcher', label: 'Windows 蓝', color: '#0078d4' },
   { key: 'cyan', label: '青碧', color: '#0d9488' },
-  { key: 'graphite', label: '石墨', color: '#475569' },
+  { key: 'graphite', label: '石墨', color: '#64748b' },
   { key: 'rose', label: '玫红', color: '#e11d48' },
   { key: 'violet', label: '紫罗兰', color: '#7c3aed' },
   { key: 'amber', label: '琥珀', color: '#d97706' },

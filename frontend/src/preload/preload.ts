@@ -62,7 +62,6 @@ interface ElectronAPI {
   openAddonlistFile: () => Promise<{ ok: boolean; canceled?: boolean; path?: string; contentBase64?: string; error?: string }>;
   /** 导出 addonlist 备份：弹出另存为对话框并写入内容（base64） */
   saveAddonlistFile: (contentBase64: string, defaultName: string) => Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }>;
-  setProxy: (host: string, port: string) => Promise<boolean>;
   getGpuAccelerationStatus: () => Promise<{ gpuAccelerationDisabled: boolean }>;
   setGpuAcceleration: (disabled: boolean) => Promise<{ success: boolean; error?: string }>;
   /** 界面缩放（字号大小）：读取主进程当前生效的 zoom factor */
@@ -71,7 +70,6 @@ interface ElectronAPI {
   setUiScale: (scale: number) => Promise<{ success: boolean; scale: number; error?: string }>;
   /** 同步窗口底色（不透明窗口，跟随日间/夜间主题） */
   setWindowTheme: (theme: 'light' | 'dark') => Promise<{ success: boolean; theme: string; error?: string }>;
-  clearWorkshopCookies: () => Promise<boolean>;
   showContextMenu: (options: any) => Promise<void>;
   onContextMenuClick: (callback: (result: { action: string; modName: string }) => void) => void;
   importDroppedVpks: (filePaths: string[], addonsPath: string) => Promise<ImportVpkResult>;
@@ -122,7 +120,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openAddonlistFile: () => ipcRenderer.invoke('addonlist:openFile'),
   saveAddonlistFile: (contentBase64: string, defaultName: string) =>
     ipcRenderer.invoke('addonlist:saveFile', contentBase64, defaultName),
-  setProxy: (host: string, port: string) => ipcRenderer.invoke('proxy:set', host, port),
   // GPU 硬件加速
   getGpuAccelerationStatus: () => ipcRenderer.invoke('gpu:getStatus'),
   setGpuAcceleration: (disabled: boolean) => ipcRenderer.invoke('gpu:setAcceleration', disabled),
@@ -131,8 +128,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setUiScale: (scale: number) => ipcRenderer.invoke('ui:setScale', scale),
   // 窗口底色（不透明窗口，跟随日间/夜间主题）
   setWindowTheme: (theme: 'light' | 'dark') => ipcRenderer.invoke('ui:setWindowTheme', theme),
-  // 清除 workshop 内置浏览器的 cookie
-  clearWorkshopCookies: () => ipcRenderer.invoke('session:clearWorkshopCookies'),
   // 原生右键菜单（操作系统渲染，不受窗口裁剪）
   showContextMenu: (options: any) => ipcRenderer.invoke('menu:showContextMenu', options),
   onContextMenuClick: (callback: (result: { action: string; modName: string }) => void) => {

@@ -222,16 +222,33 @@ export function HomePage() {
 
   const report = diagnoseReport;
   const summary = report?.summary ?? { critical: 0, warning: 0, info: 0 };
-  const totalIssues = summary.critical + summary.warning + summary.info;
+  const issues = report?.issues ?? [];
+  // summary 统计的是「问题类别数」，而每个类别下可能有多条实例（如 3 对真冲突）。
+  // 结论里把「类别数」与「条目总数」分开说清楚，避免「3 对冲突显示成 1 个问题」。
+  const issueKinds = summary.critical + summary.warning + summary.info;
+  let totalItems = 0;
+  let criticalItems = 0;
+  let warningItems = 0;
+  let infoItems = 0;
+  for (const it of issues) {
+    // 每条问题按其实例数计权重（如「45 对真冲突」算 45 项）；count 为 0 的
+    // 提示类问题（如基准降级）按 1 项计，避免整块分布显示成空。
+    const c = Math.max(it.count || 0, 1);
+    totalItems += c;
+    if (it.severity === 'critical') criticalItems += c;
+    else if (it.severity === 'warning') warningItems += c;
+    else if (it.severity === 'info') infoItems += c;
+  }
   const conclusion = report
-    ? totalIssues === 0
+    ? issueKinds === 0
       ? '状态良好，未发现问题'
-      : `发现 ${totalIssues} 个需处理的问题，其中 ${summary.critical} 个严重`
+      : totalItems > issueKinds
+        ? `发现 ${issueKinds} 类问题，共 ${totalItems} 项，其中 ${criticalItems} 项严重`
+        : `发现 ${issueKinds} 类问题，其中 ${criticalItems} 项严重`
     : !backendConnected
       ? '等待后端连接…'
       : '正在加载…';
 
-  const issues = report?.issues ?? [];
   const configIssue = issues.find((i) => i.id === 'no_addons');
   const safeCount = issues.filter((i) => i.fix && i.fix.safety === 'safe').length;
 
@@ -241,7 +258,7 @@ export function HomePage() {
 
   // 仪表盘派生值
   const kpi = report?.kpi;
-  const sevTotal = summary.critical + summary.warning + summary.info;
+  const sevTotal = totalItems;   // 与 Hero 同一口径：按问题条目数，而非问题类别数
   const score = kpi ? healthScore(kpi) : 0;
   const grade = !kpi ? '—' : score >= 90 ? '优' : score >= 75 ? '良' : score >= 60 ? '中' : '差';
   const tone = !kpi ? 'warn' : score >= 85 ? 'ok' : score >= 65 ? 'warn' : 'bad';
@@ -469,7 +486,7 @@ export function HomePage() {
           <h1 className="home-title">主页</h1>
           <p
             className={`home-conclusion${
-              report && totalIssues === 0 ? ' home-conclusion--ok' : ''
+              report && issueKinds === 0 ? ' home-conclusion--ok' : ''
             }`}
           >
             {conclusion}
@@ -514,7 +531,7 @@ export function HomePage() {
         <span className={kpi && kpi.hard_conflict > 0 ? 'home-ticker__warn' : ''}>
           CONFLICTS<b>{kpi ? kpi.hard_conflict : '--'}</b>
         </span>
-        <span>ISSUES<b>{issues.length}</b></span>
+        <span>ISSUES<b>{totalItems}</b></span>
         <span className="home-ticker__spacer" />
         <span>更新于 {report ? formatTime(report.generated_at) : '—'}</span>
         <span>{VERSION_LABEL || 'v—'}</span>
@@ -547,14 +564,14 @@ export function HomePage() {
                       <span className="sev-bar__ok" />
                     ) : (
                       <>
-                        {summary.critical > 0 && (
-                          <span className="sev-bar__seg sev-bar__seg--critical" style={{ flexGrow: summary.critical }} />
+                        {criticalItems > 0 && (
+                          <span className="sev-bar__seg sev-bar__seg--critical" style={{ flexGrow: criticalItems }} />
                         )}
-                        {summary.warning > 0 && (
-                          <span className="sev-bar__seg sev-bar__seg--warning" style={{ flexGrow: summary.warning }} />
+                        {warningItems > 0 && (
+                          <span className="sev-bar__seg sev-bar__seg--warning" style={{ flexGrow: warningItems }} />
                         )}
-                        {summary.info > 0 && (
-                          <span className="sev-bar__seg sev-bar__seg--info" style={{ flexGrow: summary.info }} />
+                        {infoItems > 0 && (
+                          <span className="sev-bar__seg sev-bar__seg--info" style={{ flexGrow: infoItems }} />
                         )}
                       </>
                     )}
@@ -567,13 +584,13 @@ export function HomePage() {
                     ) : (
                       <>
                         <span className="sev-legend__item">
-                          <i className="sev-legend__dot sev-legend__dot--critical" />严重 {summary.critical}
+                          <i className="sev-legend__dot sev-legend__dot--critical" />严重 {criticalItems}
                         </span>
                         <span className="sev-legend__item">
-                          <i className="sev-legend__dot sev-legend__dot--warning" />警告 {summary.warning}
+                          <i className="sev-legend__dot sev-legend__dot--warning" />警告 {warningItems}
                         </span>
                         <span className="sev-legend__item">
-                          <i className="sev-legend__dot sev-legend__dot--info" />提示 {summary.info}
+                          <i className="sev-legend__dot sev-legend__dot--info" />提示 {infoItems}
                         </span>
                       </>
                     )}

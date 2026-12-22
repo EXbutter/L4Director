@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, session, Menu, MenuItem, screen } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, shell, Menu, MenuItem, screen } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -499,26 +499,6 @@ function createWindow() {
     return result.filePaths[0];
   });
 
-  // 设置代理
-  ipcMain.handle('proxy:set', async (_event, host: string, port: string) => {
-    try {
-      const proxyRules = host && port ? `http=${host}:${port};https=${host}:${port}` : '';
-      // Apply to the default session (for main window) and the workshop partition
-      const s = session.fromPartition('persist:steamworkshop');
-      if (proxyRules) {
-        await s.setProxy({ proxyRules, proxyBypassRules: '127.0.0.1;localhost;192.168.*;10.*;172.16.*' });
-        console.log(`[Proxy] Set proxy: ${proxyRules}`);
-      } else {
-        await s.setProxy({ proxyRules: '' });
-        console.log('[Proxy] Cleared proxy');
-      }
-      return true;
-    } catch (e) {
-      console.error('[Proxy] Error:', e);
-      return false;
-    }
-  });
-
   // ============ GPU 加速设置 IPC ============
   ipcMain.handle('gpu:getStatus', async () => {
     return { gpuAccelerationDisabled: loadConfig().gpuAccelerationDisabled === true };
@@ -570,22 +550,6 @@ function createWindow() {
     } catch (e: any) {
       console.error('[UI] Failed to set window background color:', e);
       return { success: false, theme: 'dark', error: e?.message || String(e) };
-    }
-  });
-  // ========================================
-
-  // ============ 清除 webview session cookie ============
-  ipcMain.handle('session:clearWorkshopCookies', async () => {
-    try {
-      const s = session.fromPartition('persist:steamworkshop');
-      await s.clearStorageData({
-        storages: ['cookies', 'localstorage'],
-      });
-      console.log('[Session] Cleared workshop session cookies');
-      return true;
-    } catch (e) {
-      console.error('[Session] Failed to clear cookies:', e);
-      return false;
     }
   });
   // ========================================

@@ -644,6 +644,7 @@ export function SettingsPage() {
             <p className="settings-desc">
               工坊下载、封面抓取走这条代理，让开了 Steam 加速器（系统代理模式）时也能被加速。
               填 <code>auto</code> = 跟随系统代理；留空 = 直连 CDN。
+              （仅作用于下载与封面；工坊浏览 / 搜索始终直连，不受此项影响。）
             </p>
             <div className="settings-path-row">
               <input
