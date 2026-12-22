@@ -34,9 +34,7 @@ npm ci
 # 前端：单元测试（约 2s，8 个文件 / 75 用例）
 cd frontend && npx vitest run
 cd frontend && npx vitest          # watch 模式
-
-# 注意：frontend/package.json 没有 "test" 脚本，`npm test` 会报 Missing script。
-# 想让它重新成立，需要加 "test": "vitest run"
+cd frontend && npm test             # 等价于 vitest run（v1.4.1 起 package.json 有 test 脚本）
 
 # 类型检查（两套 tsconfig：渲染层 / 主进程+preload）
 cd frontend && npx tsc --noEmit && npx tsc --noEmit -p tsconfig.main.json
@@ -55,7 +53,7 @@ cd frontend && npx tsc --noEmit && npx tsc --noEmit -p tsconfig.main.json
 | `backend/tests/test_media_types.py` | 图片 MIME（文件头优先） |
 | `backend/tests/test_game_process.py` | 进程探活缓存、退出后重新应用、pending 标记 |
 | `backend/tests/test_conflict_categories.py` | 人物 / 武器 / 界面三类资源的判定差异 |
-| `backend/tests/test_api_contract.py` | 116 条路由快照 + 各域端点状态码/形状 + `/api/status` 的 `official_baseline` 三档 |
+| `backend/tests/test_api_contract.py` | 124 条路由快照 + 各域端点状态码/形状 + `/api/status` 的 `official_baseline` 三档 |
 | `backend/tests/test_perf_budget.py` | 性能预算（`-m perf`） |
 | `backend/tests/support/vpkbuild.py` | 最小 VPK 写入器（合成测试数据用） |
 | `frontend/tests/` | 混搭语义、色卡约束、MIME 嗅探、动图偏好、窗口尺寸规则（`windowBounds`） |
@@ -123,7 +121,7 @@ python -c "import json,sys; sys.path.insert(0,'.'); import main; r=sorted(f'{m} 
 
 ```
 backend/
-  main.py            装配 app + lifespan + uvicorn 入口（172 行）
+  main.py            装配 app + lifespan + uvicorn 入口（179 行）
   app_state.py       进程级单例：scanner、APP_VERSION、懒加载服务访问器
   routers/           按域拆的 HTTP 边界：system / mods / packs / settings /
                      game / auth / workshop / download / media
@@ -148,10 +146,11 @@ router 引用全局扫描器一律写 `app_state.scanner`（不要 `from app_sta
 
 ## CI
 
-`.github/workflows/ci.yml`，两个 job（均 `windows-latest`）：
+`.github/workflows/ci.yml`，三个 job（均 `windows-latest`）：
 
 1. **backend**：ruff（只留 F821/F811/E9 这类「会直接崩」的规则）→ `pytest -m "not perf"` → `pytest -m perf`
 2. **frontend**：`npm ci --ignore-scripts` → 两套 tsc → `vitest run` → `vite build`
+3. **verify**：`python scripts/run_all_verify.py`（33 个白盒脚本；见 ci.yml 第 86–108 行）
 
 用 Windows runner 是因为代码里有 `tasklist`、`winreg`、ANSI 代码页等平台分支；
 `--ignore-scripts` 跳过 Electron 二进制下载（类型检查 / 单测 / 构建渲染层都用不到）。
