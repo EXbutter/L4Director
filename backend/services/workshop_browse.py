@@ -115,6 +115,12 @@ def _run_off_main(fn, timeout: float):
         return False, e
 
 
+# 注意（v1.4.1 记录）：超时的 future 不会被取消，会继续占用 _WORKERS 的 4 个槽位。
+# 极端情况（并发多、每个都黑洞超时）可能把槽占满、让后续 browse 排队超时。
+# 当前用户量下可接受、未复现；若线上出现「成片超时」再考虑：超时即丢弃结果 +
+# 有界并发 / 熔断。
+
+
 
 class WorkshopError(Exception):
     """给界面看的错误：message 必须是一句用户能照做的话。"""

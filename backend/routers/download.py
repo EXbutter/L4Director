@@ -35,6 +35,23 @@ router = APIRouter()
 _DL_THUMB_DIR = _CACHE_DIR / "dl_thumbs"
 
 
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
+    """原子写缓存文件：先写唯一临时文件再 os.replace。
+
+    封面缓存会被前台请求与后台预热池并发写同一个键；直接 write_bytes 一旦两个
+    线程交错，就会落下一张半截损坏图，并被后续缓存命中一直显示坏图。
+    """
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+
+
 # 工坊封面抓图专用线程池。
 #
 # 以前 download_thumbnail 是同步端点：抓 Steam CDN 的封面会在 FastAPI 默认的
@@ -155,18 +172,24 @@ def _prune_thumb_cache(limit: int = _THUMB_CACHE_LIMIT) -> None:
         return
     _LAST_PRUNE = now
     try:
-        files = [p for p in _DL_THUMB_DIR.glob("*") if p.is_file()]
+        entries = []
+        for p in _DL_THUMB_DIR.glob("*"):
+            try:
+                if p.is_file():
+                    st = p.stat()
+                    entries.append((p, st.st_size, st.st_mtime))
+            except OSError:
+                continue
     except OSError:
         return
-    total = sum(p.stat().st_size for p in files if p.exists())
+    total = sum(sz for _, sz, _ in entries)
     if total <= limit:
         return
-    files.sort(key=lambda p: p.stat().st_mtime)
-    for p in files:
+    entries.sort(key=lambda e: e[2])
+    for p, size, _ in entries:
         if total <= limit * 0.8:      # 一次收到 80%，避免每次写盘都触发一轮扫描
             break
         try:
-            size = p.stat().st_size
             p.unlink()
             total -= size
         except OSError:
@@ -254,8 +277,8 @@ async def download_thumbnail(wid: str, url: Optional[str] = None,
     if len(data) <= _THUMB_CACHE_MAX_FILE:
         try:
             _DL_THUMB_DIR.mkdir(parents=True, exist_ok=True)
-            cached.write_bytes(data)
-        except Exception:
+            _atomic_write_bytes(cached, data)
+        except OSError:
             pass
     _prune_thumb_cache()
     return Response(content=data, media_type=image_mime_from_bytes(data), headers=cache_headers)
@@ -289,7 +312,7 @@ def _warm_one(wid: str, url: str, w: int, h: int) -> None:
             return
         if len(data) <= _THUMB_CACHE_MAX_FILE:
             _DL_THUMB_DIR.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(data)
+            _atomic_write_bytes(dst, data)
             _prune_thumb_cache()
     except Exception:
         pass

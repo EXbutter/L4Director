@@ -40,7 +40,7 @@ def get_network_proxy():
 @router.post("/api/settings/network-proxy")
 def set_network_proxy(payload: dict):
     """保存网络代理（auto = 跟随系统代理，空 = 直连，否则为 http(s)://host:port）。"""
-    from services.workshop_downloader import clear_proxy_cache
+    from services.workshop_downloader import clear_proxy_cache, clear_ip_cache
     value = str((payload or {}).get("network_proxy") or "").strip()
     if len(value) > 512:
         raise HTTPException(status_code=400, detail="代理地址过长（最多 512 字符）")
@@ -48,6 +48,7 @@ def set_network_proxy(payload: dict):
         value = "http://" + value
     set_setting("network_proxy", value)
     clear_proxy_cache()
+    clear_ip_cache()      # 代理切换后旧的解析 IP 也要作废（加速器 hosts 可能已变）
     return {"status": "ok", "network_proxy": value}
 
 

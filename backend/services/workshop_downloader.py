@@ -117,6 +117,19 @@ def dns_a(name, servers=("223.5.5.5", "119.29.29.29", "8.8.8.8")):
     return []
 
 
+# 失败降级的节流调试日志：代理 / 封面这类高频路径失败时别刷屏，
+# 每类最多每 30 秒打一行，便于「配了代理却连不上」时排查。
+_DBG_LAST: dict = {}
+
+
+def _dbg(tag: str, msg: str, min_interval: float = 30.0) -> None:
+    now = time.time()
+    if now - _DBG_LAST.get(tag, 0.0) < min_interval:
+        return
+    _DBG_LAST[tag] = now
+    print(f"[DL] {msg}")
+
+
 _IP_CACHE: dict = {}
 
 
@@ -248,8 +261,15 @@ def system_proxy_url(ttl: float = 5.0):
         _PROXY_CACHE.update(at=now, url=url)
         return url
 
+    # 空 = 直连：显式不读系统 / 环境代理（否则「留空=直连」名不副实，
+    # 空值与 auto 行为几乎重合，用户没法真正直连）。
+    if manual == "":
+        _PROXY_CACHE.update(at=now, url=None)
+        return None
+
+    # 到这里只剩 auto：先环境变量，再系统（WinINET）代理。
     url = None
-    if manual.lower() != "auto":
+    if manual.lower() == "auto":
         for k in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
             v = os.environ.get(k)
             if v:
@@ -708,8 +728,8 @@ def fetch_segment(host, path, ips, fpath, off, end, deadline, cancel=None):
             return _fetch_segment_proxy(opener, host, path, fpath, off, end, deadline, cancel)
         except Cancelled:
             raise
-        except Exception:
-            pass
+        except Exception as e:
+            _dbg("proxy_seg", f"代理分段下载失败，回落直连：{e}")
     last = None
     for attempt in range(8):
         if cancel is not None and cancel.is_set():
@@ -1021,8 +1041,8 @@ def _download_stream(host, path, ips, part, cancel=None):
             return _download_stream_proxy(opener, host, path, part, cancel)
         except Cancelled:
             raise
-        except Exception:
-            pass
+        except Exception as e:
+            _dbg("proxy_stream", f"代理单流下载失败，回落直连：{e}")
     for attempt in range(6):
         if cancel is not None and cancel.is_set():
             raise Cancelled()
@@ -1038,6 +1058,9 @@ def _download_stream(host, path, ips, part, cancel=None):
                     raise IOError("响应头被截断")
                 buf += d
             _head, body = buf.split(b"\r\n\r\n", 1)
+            status_line = _head.split(b"\r\n", 1)[0]
+            if b" 200 " not in status_line and b" 206 " not in status_line:
+                raise IOError(f"下载状态异常：{status_line[:60]!r}")
             s.settimeout(2.0)  # 读数据短超时，暂停最多 2 秒内生效
             with open(part, "r+b" if os.path.exists(part) else "wb") as fh:
                 fh.seek(0)
@@ -1095,8 +1118,8 @@ def fetch_bytes(url, timeout=15, attempts=3, deadline: Optional[float] = None) -
                 data = r.read()
             if data and len(data) >= 512:
                 return data
-        except Exception:
-            pass
+        except Exception as e:
+            _dbg("proxy_thumb", f"代理抓封面失败，回落直连：{e}")
 
     ips = resolve_ips(host)
     for _ in range(attempts):

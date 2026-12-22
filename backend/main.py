@@ -102,7 +102,9 @@ def create_app() -> FastAPI:
     _app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
-        allow_credentials=True,
+        # 本地服务不接受 Cookie / 凭据认证；且「通配来源 + credentials」本身是无效组合，
+        # 关掉 credentials 才是合法的通配配置（也不再把本地 API 暴露给带凭据的跨域请求）。
+        allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
     )

@@ -76,7 +76,9 @@ def get_workshop_thumbnail(filename: str):
         # 与上面两个接口同一类问题：不允许带目录成分
         raise HTTPException(status_code=400, detail="文件名不合法")
     thumb_path = Path(addons_path) / 'workshop' / filename
-    if not thumb_path.exists():
+    # 与 /api/thumbnail 同一套安全模型：扩展名白名单 + resolve 后必须落在允许根内，
+    # 防止 addons/workshop 下的符号链接或非图片文件经此接口被读出。
+    if not thumb_path.is_file() or not _is_readable_media(thumb_path):
         raise HTTPException(status_code=404, detail="Thumbnail not found")
     return FileResponse(str(thumb_path), media_type=image_media_type(thumb_path))
 
