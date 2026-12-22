@@ -41,8 +41,7 @@ scripts/_verify_*.txt
 
 # ---------- 本地配置与密钥 ----------
 .env
-# Steam API Key 只存在用户数据目录（~/.l4d2-manager/config.json），
-# 任何形式的密钥文件都不许进仓库
+# Steam API Key 只存在用户数据目录（~/.l4d2-manager/config.json）
 *.key
 steam_api_key*
 # 调试用的临时目录（网页 dump、一次性探针脚本）
@@ -51,12 +50,12 @@ steam_api_key*
 # ---------- 前端公开目录（会随安装包发布）----------
 # public/ 下的文件会被 vite 复制进 dist、再打进 app.asar，私人图片一律不放这里
 frontend/public/*.png
+
 # ---------- 工作区工具目录（含个人上下文，不公开）----------
 # AgentTeams 团队运行/归档状态（协作过程元数据，不入库）
 .agent-teams/
-
-
-# ---------- 内部规划文档（发展/运营/流程指南，不公开）----------
+# 内部规划文档（发展/运营/流程指南，不公开）
 docs-internal/
+
 # ---------- L4D2 游戏源码（Valve Source SDK，个人本地参考，不入库）----------
 l4d2_src/
